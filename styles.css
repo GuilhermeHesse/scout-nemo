@@ -358,3 +358,28 @@ table.mini tr.linha-regiao small { display: block; font-weight: 500; color: var(
 @media (max-width: 900px) {
   .lateral .sair-nav { position: sticky; right: -12px; z-index: 1; flex: none; margin: 0 0 0 auto; padding: 8px 12px; border-top: 0; border-left: 1px solid #1d3560; border-radius: 0; background: var(--marinho); box-shadow: -10px 0 12px -4px var(--marinho); }
 }
+
+/* Botão "Mais filtros": só no celular, onde os filtros ficam recolhidos (fica à vista só a busca por nome). */
+.filtros-botao { display: none; }
+@media (max-width: 900px) {
+  .filtros-botao { display: inline-flex; justify-content: center; grid-column: 1 / -1; }
+  .filtros-grade.filtros-recolhidos > label:not(:first-of-type) { display: none; }
+}
+
+/* Celular: listas de atletas e de clubes viram cartões, com jogos, minutos e gols à vista. */
+@media (max-width: 640px) {
+  .tabela-caixa.tabela-cartoes { overflow: visible; max-height: none; background: none; border: 0; box-shadow: none; border-radius: 0; }
+  .tabela-cartoes table { min-width: 0; }
+  .tabela-cartoes thead { display: none; }
+  .tabela-cartoes tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row dense; gap: 10px 12px; background: var(--cartao); border: 1px solid var(--linha); border-radius: var(--raio); box-shadow: var(--sombra); padding: 14px 16px; margin-bottom: 10px; }
+  .tabela-cartoes tbody tr:last-child td { border-bottom: 0; }
+  .tabela-cartoes td { padding: 0; border: 0; text-align: left; min-width: 0; }
+  .tabela-cartoes td.cartao-largo { grid-column: 1 / -1; }
+  .tabela-cartoes td.cartao-duplo { grid-column: span 2; }
+  .tabela-cartoes td.cartao-idade br { display: none; }
+  .tabela-cartoes td.cartao-idade .selo { margin-left: 8px; }
+  .tabela-cartoes td[data-rotulo]::before { content: attr(data-rotulo); display: block; font-size: 10px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--sutil); margin-bottom: 3px; }
+  .tabela-cartoes td[data-rotulo] { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .tabela-cartoes td[data-rotulo] small { font-weight: 400; }
+  .tabela-cartoes .perc { min-width: 0; width: 100%; }
+}

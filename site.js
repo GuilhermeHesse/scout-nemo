@@ -47,8 +47,17 @@
     if (/security purposes|only request this after/i.test(t)) return 'Por segurança, espere um minuto antes de pedir outro e-mail.';
     if (/rate limit|too many/i.test(t)) return 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.';
     if (/Failed to fetch|NetworkError/i.test(t)) return 'Sem conexão com o servidor. Confira a internet e tente de novo.';
+    if (/missing email or phone|missing email|missing password/i.test(t)) return 'Informe o e-mail e a senha.';
+    if (/Unable to validate email|invalid format|email address .* is invalid|invalid email/i.test(t)) return 'E-mail inválido. Confira se digitou certo.';
+    if (/New password should be different/i.test(t)) return 'A senha nova precisa ser diferente da atual.';
+    if (/Signups not allowed|signup is disabled/i.test(t)) return 'O cadastro de contas novas está fechado no momento.';
+    if (/User not found/i.test(t)) return 'Não encontramos uma conta com este e-mail.';
+    if (/expired|invalid.*(token|link)|otp/i.test(t)) return 'Este link expirou ou já foi usado. Peça um novo em "Esqueci a senha".';
     return t || 'Não foi possível concluir.';
   }
+
+  // Confere o formato antes de mandar ao servidor (o aviso sai em português e não gasta tentativa).
+  const emailValido = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v || '').trim());
 
   // ---------------- Consultas em segundo plano (worker) ----------------
 
@@ -226,6 +235,52 @@
       q(sb.from('pedidos').select('*').eq('user_id', uid).order('criado_em', { ascending: false }).limit(12)),
     ]);
     Object.assign(E, { assinante, admin: Boolean(admin), planos, ajustes, pedidos });
+    if (E.admin) await contarPedidosAbertos();
+  }
+
+  // Pedidos esperando a administração (aguardando o Pix ou para conferir): número no item "Administração" do menu.
+  const ABERTOS = ['aguardando_pagamento', 'em_conferencia'];
+  async function contarPedidosAbertos() {
+    if (TESTE_LOCAL) {
+      E.abertos = (ADM.demo?.pedidos || []).filter((p) => ABERTOS.includes(p.status)).length;
+      E.paraConferir = (ADM.demo?.pedidos || []).filter((p) => p.status === 'em_conferencia').length;
+      return;
+    }
+    const [todos, conferir] = await Promise.all([
+      sb.from('pedidos').select('id', { count: 'exact', head: true }).in('status', ABERTOS),
+      sb.from('pedidos').select('id', { count: 'exact', head: true }).eq('status', 'em_conferencia'),
+    ]);
+    if (!todos.error) E.abertos = todos.count || 0;
+    if (!conferir.error) E.paraConferir = conferir.count || 0;
+  }
+
+  function mostrarContadorAdmin() {
+    const el = $('#contador-admin');
+    if (!el) return;
+    const n = E.admin ? E.abertos || 0 : 0;
+    el.hidden = !n;
+    el.textContent = n > 99 ? '99+' : String(n);
+    el.classList.toggle('urgente', Boolean(E.paraConferir));
+    const botao = el.closest('[data-view]');
+    if (botao) botao.title = n ? `${n} ${n === 1 ? 'pedido em aberto' : 'pedidos em aberto'}${E.paraConferir ? ` (${E.paraConferir} para conferir)` : ''}` : '';
+  }
+
+  // Aviso no topo quando faltam 3 dias ou menos de acesso (some ao renovar ou ao fechar, até a próxima visita).
+  function faixaVencimento() {
+    const el = $('#faixa-site');
+    if (!el) return;
+    const ate = E.assinante?.acesso_ate;
+    const horas = ate ? (new Date(ate) - new Date()) / 3600000 : null;
+    let fechada = false;
+    try { fechada = sessionStorage.getItem('scout-faixa-vencimento') === ate; } catch { /* sem armazenamento */ }
+    const mostrar = !E.admin && horas !== null && horas > 0 && horas <= 72 && !pedidoAberto() && !fechada;
+    el.hidden = !mostrar;
+    if (!mostrar) { el.innerHTML = ''; return; }
+    const dias = Math.floor(horas / 24);
+    const prazo = horas < 24 ? 'em menos de 24 horas' : `em ${dias} ${dias === 1 ? 'dia' : 'dias'}`;
+    el.innerHTML = `<div class="faixa responsavel faixa-vencimento" role="status">
+      <div><b>Seu acesso vence ${prazo}, em ${dataHora(ate)}.</b>Renove agora para não perder o acesso: os dias novos somam ao que ainda falta.</div>
+      <div class="linha-botoes"><button type="button" class="btn prim" data-view="assinatura">Renovar</button><button type="button" class="btn" data-fechar-faixa="${esc(ate)}">Agora não</button></div></div>`;
   }
 
   const temAcesso = () => E.admin || Boolean(E.assinante?.acesso_ate && new Date(E.assinante.acesso_ate) > new Date());
@@ -241,6 +296,8 @@
   function marcaSvg(id) {
     return `<svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d7bf0"/><stop offset="1" stop-color="#1649a8"/></linearGradient></defs><rect width="48" height="48" rx="12" fill="url(#${id})"/><circle cx="24" cy="24" r="12.5" fill="none" stroke="#fff" stroke-width="2.6"/><circle cx="24" cy="24" r="3.2" fill="#fff"/><path d="M24 6.5v7M24 34.5v7M6.5 24h7M34.5 24h7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>`;
   }
+
+  const ICONE_WHATS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2a8.7 8.7 0 00-7.5 13.1L3.3 20.8l4.6-1.2A8.7 8.7 0 1012 3.2z"/><path d="M9.2 8.1c.2-.4.4-.4.7-.4h.5c.2 0 .4 0 .5.4l.7 1.6c.1.2.1.4 0 .6l-.5.6c-.1.2-.1.3 0 .5.4.7 1 1.4 1.7 1.9.3.2.6.4 1 .5.2.1.3 0 .4-.1l.6-.7c.2-.2.3-.2.5-.1l1.5.7c.2.1.4.2.4.4 0 .4-.1 1-.5 1.4-.5.5-1.3.8-2.1.6-1.5-.3-2.9-1.2-4-2.3-1-1-1.8-2.3-2.1-3.6-.2-.8.1-1.6.7-2z"/></svg>';
 
   function cartoesPlanos(planos, botao) {
     const ativos = planos.filter((p) => p.ativo && p.preco_centavos > 0);
@@ -297,6 +354,7 @@
           <li><span><b>Escolha o plano</b> e pague por Pix.</span></li>
           <li><span><b>Envie o comprovante</b> pelo WhatsApp. O acesso é liberado assim que o pagamento é conferido.</span></li>
         </ol>
+        ${r.whatsapp ? `<a class="btn entrada-whats" href="${esc(linkWhatsApp(r.whatsapp, 'Olá! Vim pelo site do Scout Nemo e quero saber mais sobre a assinatura.'))}" target="_blank" rel="noopener">${ICONE_WHATS}Fale conosco no WhatsApp</a>` : ''}
       </section>
       <section class="entrada-cartao cartao">
         ${modo === 'entrar' || modo === 'criar' ? `<div class="abas"><button type="button" class="${modo === 'entrar' ? 'ativa' : ''}" data-modo="entrar">Entrar</button><button type="button" class="${modo === 'criar' ? 'ativa' : ''}" data-modo="criar">Criar conta</button></div>` : `<h2>${modo === 'esqueci' ? 'Esqueci a senha' : 'Nova senha'}</h2>`}
@@ -334,6 +392,8 @@
   function ajustarMenu() {
     document.body.classList.toggle('sem-base', !E.baseAberta);
     $$('[data-so-admin]').forEach((b) => { b.hidden = !E.admin; });
+    mostrarContadorAdmin();
+    faixaVencimento();
   }
 
   async function entrarNoApp() {
@@ -366,6 +426,8 @@
         const antes = temAcesso();
         const foto = JSON.stringify([E.assinante, E.pedidos]);
         await carregarConta();
+        mostrarContadorAdmin();
+        faixaVencimento();
         if (antes !== temAcesso()) {
           if (!temAcesso()) await cacheApagar();
           location.reload();
@@ -408,6 +470,7 @@
   }
 
   function telaAssinatura() {
+    faixaVencimento();
     const a = E.assinante || {};
     const ok = temAcesso();
     const aberto = pedidoAberto();
@@ -438,7 +501,16 @@
 
   // ---------------- Administração ----------------
 
-  const ADM = { pedidos: [], assinantes: [] };
+  const ADM = { pedidos: [], assinantes: [], busca: '' };
+
+  function filtrarAssinantes() {
+    const termo = String(ADM.busca || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    const linhas = $$('tr[data-busca]');
+    let vistas = 0;
+    for (const tr of linhas) { tr.hidden = Boolean(termo) && !tr.dataset.busca.includes(termo); if (!tr.hidden) vistas++; }
+    const total = $('#busca-assinantes-total');
+    if (total) { total.hidden = !termo; total.textContent = vistas ? `${vistas} de ${linhas.length} contas.` : 'Nenhuma conta encontrada com essa busca.'; }
+  }
 
   async function telaAdmin() {
     if (!E.admin) { E.app.S.view = 'assinatura'; return telaAssinatura(); }
@@ -464,6 +536,27 @@
       .sort((x, y) => (x.status === 'em_conferencia' ? 0 : 1) - (y.status === 'em_conferencia' ? 0 : 1) || x.criado_em.localeCompare(y.criado_em));
     const decididos = ADM.pedidos.filter((p) => !abertos.includes(p)).slice(0, 30);
     const agora = new Date();
+    E.abertos = abertos.length;
+    E.paraConferir = abertos.filter((p) => p.status === 'em_conferencia').length;
+    mostrarContadorAdmin();
+    // Vencimentos: quem vence nos próximos 7 dias e quem venceu nos últimos 7, para lembrar de renovar.
+    const SEMANA = 7 * 86400000;
+    const vencendo = ADM.assinantes.filter((a) => a.acesso_ate && Math.abs(new Date(a.acesso_ate) - agora) <= SEMANA)
+      .sort((x, y) => x.acesso_ate.localeCompare(y.acesso_ate));
+    const endereco = location.origin + location.pathname;
+    const lembrete = (a) => {
+      const venceu = new Date(a.acesso_ate) <= agora;
+      const primeiro = String(a.nome || '').trim().split(/\s+/)[0];
+      return `Olá${primeiro ? ', ' + primeiro : ''}! Aqui é do Scout Nemo. Seu acesso ${venceu ? 'venceu' : 'vence'} em ${dataBR(a.acesso_ate)}. Para renovar, é só entrar em ${endereco}, abrir "Minha assinatura" e escolher o plano: os dias novos somam ao que ainda falta. Qualquer dúvida, estou à disposição.`;
+    };
+    const prazoTexto = (iso) => {
+      const h = (new Date(iso) - agora) / 3600000;
+      if (h <= 0) { const d = Math.floor(-h / 24); return d < 1 ? 'venceu hoje' : `venceu há ${d} ${d === 1 ? 'dia' : 'dias'}`; }
+      const d = Math.floor(h / 24);
+      return d < 1 ? 'vence em menos de 24 horas' : `vence em ${d} ${d === 1 ? 'dia' : 'dias'}`;
+    };
+    const semAcento = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const chaveBusca = (a) => semAcento(`${a.nome || ''} ${a.email || ''} ${a.telefone || ''} ${String(a.telefone || '').replace(/\D/g, '')}`);
     const ativos = ADM.assinantes.filter((a) => a.acesso_ate && new Date(a.acesso_ate) > agora).length;
     const aj = E.ajustes || {};
     const pub = ADM.pubs[0];
@@ -483,11 +576,24 @@
           <div class="linha-botoes fim"><button type="button" class="btn prim" data-aprovar="${p.id}">Aprovar ${p.dias} dias</button><button type="button" class="btn perigo" data-recusar="${p.id}">Recusar</button></div>
         </div>`).join('')}</div>`
         : '<p class="sub">Nenhum pedido esperando.</p>'}</section>
-      <section class="cartao"><h2>Assinantes</h2>${ADM.assinantes.length ? `<div class="tabela-caixa sem-borda"><table class="mini">
+      <section class="cartao"><h2>Vencimentos</h2>
+        <p class="sub">Quem vence nos próximos 7 dias e quem venceu nos últimos 7. O botão abre o WhatsApp com uma mensagem pronta para renovar.</p>
+        ${vencendo.length ? `<div class="vencimentos">${vencendo.map((a) => {
+          const link = linkWhatsApp(a.telefone, lembrete(a));
+          const venceu = new Date(a.acesso_ate) <= agora;
+          return `<div class="vencimento">
+            <div class="pedido-quem">${quem(a.user_id)}</div>
+            <div>${venceu ? '<span class="selo neutro">Vencido</span>' : '<span class="selo responsavel">Vence logo</span>'}<small>${prazoTexto(a.acesso_ate)} · ${dataHora(a.acesso_ate)}</small></div>
+            <div class="linha-botoes fim">${link ? `<a class="btn whats" href="${esc(link)}" target="_blank" rel="noopener">${ICONE_WHATS}Lembrar no WhatsApp</a>` : '<small>Sem WhatsApp cadastrado</small>'}</div>
+          </div>`;
+        }).join('')}</div>` : '<p class="sub">Ninguém vence nos próximos 7 dias.</p>'}</section>
+      <section class="cartao"><div class="titulo-busca"><h2>Assinantes</h2>${ADM.assinantes.length ? `<label class="busca-assinantes"><span class="sr">Buscar assinante</span><input type="search" id="busca-assinantes" placeholder="Nome, e-mail ou WhatsApp" value="${esc(ADM.busca || '')}" autocomplete="off"></label>` : ''}</div>
+        <p class="sub" id="busca-assinantes-total" hidden></p>
+        ${ADM.assinantes.length ? `<div class="tabela-caixa sem-borda"><table class="mini">
         <thead><tr><th>Pessoa</th><th>Conta criada</th><th>Acesso até</th><th class="dir">Ajustar prazo</th></tr></thead>
         <tbody>${ADM.assinantes.map((a) => {
           const em = a.acesso_ate && new Date(a.acesso_ate) > agora;
-          return `<tr><td>${quem(a.user_id)}</td><td>${dataBR(a.criado_em)}</td>
+          return `<tr data-busca="${esc(chaveBusca(a))}"><td>${quem(a.user_id)}</td><td>${dataBR(a.criado_em)}</td>
             <td>${a.acesso_ate ? `${em ? '<span class="selo adulto">Em dia</span>' : '<span class="selo neutro">Vencido</span>'}<small>${dataHora(a.acesso_ate)}</small>` : '<span class="selo neutro">Sem acesso</span>'}</td>
             <td class="dir"><form class="linha-form fim" data-prazo="${a.user_id}"><input type="date" name="ate" value="${a.acesso_ate ? a.acesso_ate.slice(0, 10) : ''}" aria-label="Acesso até"><button class="btn">Salvar</button>${em ? `<button type="button" class="btn perigo" data-bloquear="${a.user_id}">Bloquear</button>` : ''}</form></td></tr>`;
         }).join('')}</tbody></table></div>` : '<p class="sub">Nenhuma conta criada ainda.</p>'}</section>
@@ -517,6 +623,7 @@
         <thead><tr><th>Pessoa</th><th>Pedido</th><th class="dir">Valor</th><th>Situação</th></tr></thead>
         <tbody>${decididos.map((p) => `<tr><td>${quem(p.user_id)}</td><td>${esc(p.plano_nome)}<small>${esc(p.codigo)} · ${dataHora(p.criado_em)}</small></td><td class="dir">${real(p.valor_centavos)}</td>
           <td>${selo(p.status)}<small>${p.revisado_em ? dataHora(p.revisado_em) : ''}${p.motivo ? ' · ' + esc(p.motivo) : ''}</small></td></tr>`).join('')}</tbody></table></div>` : '<p class="sub">Nenhum ainda.</p>'}</section>`;
+    filtrarAssinantes();
   }
 
   // ---------------- Eventos ----------------
@@ -527,6 +634,12 @@
       if (TESTE_LOCAL && t.closest('[data-ja-paguei], [data-assinar], [data-cancelar-pedido], [data-aprovar], [data-recusar], [data-bloquear]')) {
         ev.preventDefault();
         E.app?.avisar('Demonstração: neste modo nada é gravado nem enviado.');
+        return;
+      }
+      const fecharFaixa = t.closest('[data-fechar-faixa]');
+      if (fecharFaixa) {
+        try { sessionStorage.setItem('scout-faixa-vencimento', fecharFaixa.dataset.fecharFaixa); } catch { /* sem armazenamento */ }
+        faixaVencimento();
         return;
       }
       try {
@@ -598,6 +711,10 @@
       }
     });
 
+    document.addEventListener('input', (ev) => {
+      if (ev.target.id === 'busca-assinantes') { ADM.busca = ev.target.value; filtrarAssinantes(); }
+    });
+
     document.addEventListener('submit', async (ev) => {
       const f = ev.target;
       if (TESTE_LOCAL && (['form-perfil', 'form-ja-paguei', 'form-planos', 'form-pix'].includes(f.id) || f.dataset.prazo)) {
@@ -609,7 +726,10 @@
       const dados = Object.fromEntries(new FormData(f).entries());
       try {
         if (f.id === 'form-entrar') {
-          ev.preventDefault(); erroEntrada(''); botao.disabled = true;
+          ev.preventDefault(); erroEntrada('');
+          if (!dados.email.trim() || !dados.senha) throw new Error('Informe o e-mail e a senha.');
+          if (!emailValido(dados.email)) throw new Error('E-mail inválido. Confira se digitou certo.');
+          botao.disabled = true;
           const r = await q(sb.auth.signInWithPassword({ email: dados.email.trim(), password: dados.senha }));
           E.usuario = r.user;
           jaEntrou();
@@ -617,6 +737,7 @@
         } else if (f.id === 'form-criar') {
           ev.preventDefault(); erroEntrada('');
           if (!dados.nome.trim() || !dados.email.trim()) throw new Error('Preencha nome e e-mail.');
+          if (!emailValido(dados.email)) throw new Error('E-mail inválido. Confira se digitou certo.');
           if (String(dados.telefone).replace(/\D/g, '').length < 10) throw new Error('Informe o WhatsApp com DDD.');
           if ((dados.senha || '').length < 8) throw new Error('A senha precisa ter pelo menos 8 caracteres.');
           if (!dados.aceite) throw new Error('Confirme que vai usar os dados só para análise esportiva.');
@@ -628,7 +749,10 @@
           jaEntrou();
           if (r.session) { E.usuario = r.user; await entrarNoApp(); } else await telaEntrada('entrar', 'Conta criada. Enviamos um link de confirmação para o seu e-mail: clique nele e depois entre aqui.' + (NESTE_PC ? ' Abra o e-mail neste computador.' : ''));
         } else if (f.id === 'form-esqueci') {
-          ev.preventDefault(); erroEntrada(''); botao.disabled = true;
+          ev.preventDefault(); erroEntrada('');
+          if (!dados.email.trim()) throw new Error('Informe o e-mail da conta.');
+          if (!emailValido(dados.email)) throw new Error('E-mail inválido. Confira se digitou certo.');
+          botao.disabled = true;
           await q(sb.auth.resetPasswordForEmail(dados.email.trim(), { redirectTo: location.origin + location.pathname }));
           await telaEntrada('entrar', 'Se existir uma conta com este e-mail, o link para criar uma senha nova chega em alguns minutos.' + (NESTE_PC ? ' Abra o e-mail neste computador: no celular o link do teste não abre.' : ''));
         } else if (f.id === 'form-nova-senha') {
@@ -731,7 +855,7 @@
         E.pedidos = [{ id: 'teste', codigo: 'SNTESTE00001', plano_nome: '30 dias', dias: 30, valor_centavos: 4990, status: 'aguardando_pagamento', criado_em: quando(0) }];
       }
       if (busca.has('demo')) {
-        E.assinante = { nome: 'Assinante de exemplo', telefone: '(31) 90000-0000', acesso_ate: quando(9) };
+        E.assinante = { nome: 'Assinante de exemplo', telefone: '(31) 90000-0000', acesso_ate: quando(busca.get('demo') === 'vencendo' ? 2.4 : 9) };
         E.pedidos = [{ id: 'd0', codigo: 'SN0A1B2C3D4E', plano_nome: '15 dias', dias: 15, valor_centavos: 2990, status: 'aprovado', criado_em: quando(-6), revisado_em: quando(-6), acesso_ate: quando(9) }];
       }
       if (busca.get('demo') === 'admin') {
@@ -745,6 +869,7 @@
             pessoa('u2', 'Agente Exemplo B (exemplo)', 'agente@exemplo-b.com', '(11) 90000-0002', -3, null),
             pessoa('u3', 'Analista Exemplo C (exemplo)', 'analista@exemplo-c.com', '(21) 90000-0003', -40, 12),
             pessoa('u4', 'Scout Exemplo D (exemplo)', 'scout@exemplo-d.com', '(51) 90000-0004', -70, -5),
+            pessoa('u5', 'Treinador Exemplo E (exemplo)', 'treinador@exemplo-e.com', '(41) 90000-0005', -26, 3),
           ],
           pedidos: [
             pedido('a1', 'u1', '30 dias', 30, 4990, 'em_conferencia', -0.2, { enviado_em: quando(-0.1), identificador_pix: 'E00000000202612181200EXEMPLO' }),
@@ -754,6 +879,7 @@
           ],
           pubs: [{ publicado_em: quando(-1), totais: { atletas: 32339, jogos: 7255, competicoes: 43 }, tamanho: 8.0e6 }],
         };
+        contarPedidosAbertos();
       }
       return entrarNoApp();
     }

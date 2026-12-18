@@ -20,6 +20,7 @@ const S = {
   view: 'buscar', hoje: '', config: {}, catalogo: [], comps: [], totais: {}, ufs: [], coleta: {},
   filtros: { ...FILTROS_VAZIOS }, filtrosClubes: { ...FILTROS_CLUBES }, resultado: null,
   ficha: null, pilha: [], anoColeta: '2026',
+  filtrosAbertos: { 'form-filtros': false, 'form-clubes': false },
 };
 
 async function api(metodo, url, corpo) {
@@ -73,6 +74,7 @@ function render() {
     portfolio: renderPortfolio, acompanhados: renderAcompanhados, base: renderBase, regras: renderRegras,
     ...(SITE ? SITE.telas : {}),
   })[S.view]();
+  gravarRota();
 }
 
 // Botão "Atualizar dados" da barra lateral: busca na internet os jogos e súmulas novos de todas as
@@ -122,7 +124,7 @@ function renderBuscar() {
     <div class="topo"><div><p class="olho">Prospecção</p><h1>Buscar atletas</h1>
       <p class="sub">${num(S.totais.atletas)} atletas e ${num(S.totais.jogos)} jogos na base. Clique num atleta para ver a minutagem jogo a jogo e os clubes indicados.</p></div>
       <div class="linha-botoes" style="margin:0"><button class="btn" data-exportar>Exportar planilha</button><button class="btn" data-limpar>Limpar filtros</button></div></div>
-    <form class="filtros-grade cartao" id="form-filtros">
+    <form class="filtros-grade cartao ${S.filtrosAbertos['form-filtros'] ? '' : 'filtros-recolhidos'}" id="form-filtros">
       <label class="largo">Nome ou clube<input name="q" type="search" value="${esc(f.q)}" placeholder="Ex.: Vitinho, Manaus"></label>
       <label>Gênero<select name="genero">${opcoes([['masculino', 'Masculino'], ['feminino', 'Feminino']], f.genero, 'Todos')}</select></label>
       <label>Nível<select name="nivel">${opcoes([['profissional', 'Profissional'], ['base', 'Base']], f.nivel, 'Todos')}</select></label>
@@ -136,6 +138,7 @@ function renderBuscar() {
       <label>Faixa de idade<select name="faixa">${opcoes(Object.entries(R.ROTULOS_FAIXA), f.faixa, 'Todas')}</select></label>
       ${SITE ? '' : `<label>Mostrar<select name="mostrar">${opcoes([['nao', 'Só não acompanhados'], ['sim', 'Só acompanhados']], f.mostrar, 'Todos')}</select></label>`}
       <label>Ordenar por<select name="ordem">${opcoes([['pontos', 'Pontuação'], ['minutos', 'Minutos'], ['perc', 'Minutagem %'], ['jovens', 'Mais jovens'], ['gols', 'Gols']], f.ordem, null)}</select></label>
+      ${botaoFiltros('form-filtros')}
     </form>
     <div id="resultado"><div class="cartao vazio">Buscando…</div></div>`;
   buscar();
@@ -158,25 +161,25 @@ function renderResultado() {
   const { total, atletas } = S.resultado;
   if (!total) { el.innerHTML = '<div class="cartao vazio">Nenhum atleta com esses filtros.</div>'; return; }
   el.innerHTML = `<p class="contagem">${num(total)} atletas encontrados${total > atletas.length ? `, mostrando os ${atletas.length} primeiros (a planilha traz todos)` : ''}.</p>
-    <div class="tabela-caixa"><table>
+    <div class="tabela-caixa tabela-cartoes"><table>
     <thead><tr><th>Atleta</th><th>Idade</th><th>Competição</th><th class="dir">Jogos</th><th class="dir">Minutos</th><th>Minutagem</th><th class="dir">Gols</th><th class="dir">Pontos</th></tr></thead>
     <tbody>${atletas.map((a) => `<tr data-abrir="${a.id}" tabindex="0">
-      <td><b>${esc(a.apelido || a.nome)}</b>${a.acompanhando ? ' <span class="selo azul">Acompanhando</span>' : ''}
+      <td class="cartao-largo"><b>${esc(a.apelido || a.nome)}</b>${a.acompanhando ? ' <span class="selo azul">Acompanhando</span>' : ''}
         <small>${esc(a.nome)}${a.goleiro ? ' · Goleiro' : ''}</small><small>${esc(a.clube || '')}${a.uf ? ' · ' + esc(a.uf) : ''}</small></td>
-      <td>${a.idade ?? '—'}${a.idade !== null ? ' anos' : ''}<br>${selo(a.faixa)}</td>
-      <td><small class="forte">${esc(a.competicoes.join(', '))}</small></td>
-      <td class="dir">${a.jogos}<small>${a.titular} titular</small></td>
-      <td class="dir">${num(a.minutos)}</td>
-      <td>${barra(a.perc)}</td>
-      <td class="dir">${a.gols}</td>
-      <td class="dir">${nota(a.pontos)}</td></tr>`).join('')}</tbody></table></div>`;
+      <td class="cartao-largo cartao-idade">${a.idade ?? '—'}${a.idade !== null ? ' anos' : ''}<br>${selo(a.faixa)}</td>
+      <td class="cartao-largo"><small class="forte">${esc(a.competicoes.join(', '))}</small></td>
+      <td class="dir" data-rotulo="Jogos">${a.jogos}<small>${a.titular} titular</small></td>
+      <td class="dir" data-rotulo="Minutos">${num(a.minutos)}</td>
+      <td class="cartao-duplo" data-rotulo="Minutagem">${barra(a.perc)}</td>
+      <td class="dir" data-rotulo="Gols">${a.gols}</td>
+      <td class="dir" data-rotulo="Pontos">${nota(a.pontos)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 async function exportarPlanilha() {
   const r = await api('GET', '/api/busca?' + paramsBusca({ limite: 5000 }));
   const colunas = [['Nome', 'nome'], ['Apelido', 'apelido'], ['Nascimento', 'nascimento'], ['Idade', 'idade'], ['Clube', 'clube'], ['UF', 'uf'],
     ['Competições', (a) => a.competicoes.join(' / ')], ['Jogos', 'jogos'], ['Titular', 'titular'], ['Minutos', 'minutos'],
-    ['Minutagem %', 'perc'], ['Gols', 'gols'], ['Goleiro', (a) => (a.goleiro ? 'sim' : '')], ['Pontos', 'pontos'], ['Acompanhando', (a) => (a.acompanhando ? 'sim' : '')]];
+    ['Minutagem %', 'perc'], ['Gols', 'gols'], ['Goleiro', (a) => (a.goleiro ? 'sim' : '')], ['Pontos', 'pontos'], ...(SITE ? [] : [['Acompanhando', (a) => (a.acompanhando ? 'sim' : '')]])];
   const celula = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const linhas = [colunas.map(([t]) => celula(t)).join(';')]
     .concat(r.atletas.map((a) => colunas.map(([, c]) => celula(typeof c === 'function' ? c(a) : a[c])).join(';')));
@@ -190,6 +193,7 @@ async function exportarPlanilha() {
 // ---------------- Fichas (atleta, clube, portfólio) ----------------
 
 async function abrir(tipo, id, extra = {}, empilhar = false) {
+  const jaAberta = $('#ficha').open;
   if (empilhar && S.ficha) S.pilha.push(S.ficha.ref);
   if (!empilhar) S.pilha = [];
   const urls = { atleta: `/api/atletas/${id}`, clube: `/api/clubes/${id}${extra.comp ? '?comp=' + encodeURIComponent(extra.comp) : ''}`, portfolio: `/api/portfolio/${id}` };
@@ -198,16 +202,119 @@ async function abrir(tipo, id, extra = {}, empilhar = false) {
   ({ atleta: desenharFicha, clube: desenharClube, portfolio: desenharPortfolio })[tipo]();
   if (!$('#ficha').open) $('#ficha').showModal();
   $('#ficha .ficha-rolagem')?.scrollTo(0, 0);
+  if (!aplicandoRota) {
+    // Ficha nova entra no histórico (o voltar fecha ou volta à anterior); trocar a ficha aberta só substitui.
+    const nivel = history.state?.ficha ? history.state.nivel : 0;
+    if (jaAberta && !empilhar) gravarRota('replace', history.state);
+    else gravarRota('push', { ficha: true, nivel: jaAberta ? nivel + 1 : 1 });
+  }
   if (tipo === 'atleta') carregarIndicacoes(id);
 }
 
 async function voltarFicha() {
   const ref = S.pilha.pop();
-  if (!ref) { $('#ficha').close(); return; }
+  if (!ref) { fecharFicha(); return; }
   const pilha = S.pilha;
   await abrir(ref.tipo, ref.id, ref.extra, false);
   S.pilha = pilha;
   atualizarVoltar();
+}
+
+// ---------------- Endereço de cada tela ----------------
+// O endereço (#/...) acompanha a tela e a ficha aberta: o botão voltar do navegador e do celular volta para a
+// tela anterior, recarregar mantém a tela e dá para mandar o link de um atleta ou de um clube. Endereços que não
+// começam com "#/" (os links de login por e-mail, por exemplo) são ignorados.
+let aplicandoRota = false;
+const mesmaFicha = (a, b) => Boolean(a && b && a.tipo === b.tipo && String(a.id) === String(b.id));
+
+function montarRota() {
+  const caminho = S.view === 'competicao' && S.compId ? `/competicao/${encodeURIComponent(S.compId)}` : `/${S.view}`;
+  const ref = $('#ficha').open ? S.ficha?.ref : null;
+  const p = new URLSearchParams();
+  if (ref) { p.set(ref.tipo, ref.id); if (ref.extra?.comp) p.set('comp', ref.extra.comp); }
+  const q = p.toString();
+  return `#${caminho}${q ? '?' + q : ''}`;
+}
+
+function gravarRota(modo = 'push', estado = null) {
+  if (aplicandoRota) return;
+  const nova = montarRota();
+  if (location.hash === nova) return;
+  // Primeira tela da visita: troca o endereço em vez de criar um passo a mais no histórico.
+  const metodo = modo === 'replace' || !location.hash.startsWith('#/') ? 'replaceState' : 'pushState';
+  history[metodo](estado, '', nova);
+}
+
+function lerRota() {
+  const h = location.hash;
+  if (!h.startsWith('#/')) return null;
+  const [caminho, q = ''] = h.slice(2).split('?');
+  const [view, resto] = caminho.split('/');
+  const p = new URLSearchParams(q);
+  const tipo = ['atleta', 'clube', 'portfolio'].find((t) => p.get(t));
+  const ficha = tipo ? { tipo, id: p.get(tipo), extra: p.get('comp') ? { comp: p.get('comp') } : {} } : null;
+  if (view === 'competicao') return resto ? { view, compId: decodeURIComponent(resto), ficha } : null;
+  return { view: view || 'buscar', ficha };
+}
+
+// Só abre pelo endereço uma tela que está no menu desta pessoa (no site, sem assinatura em dia, só a conta).
+function viewPermitida(view) {
+  if (view === 'competicao') return viewPermitida('competicoes');
+  const b = $(`.lateral [data-view="${view}"]`);
+  return Boolean(b) && !b.hidden && getComputedStyle(b).display !== 'none';
+}
+
+// Fecha a ficha porque a pessoa foi para outra tela (o histórico fica como está).
+function fecharFichaNavegando() {
+  if ($('#ficha').open) $('#ficha').close();
+}
+
+// Fecha a ficha a pedido da pessoa (Fechar, Esc): volta no histórico até a tela de baixo.
+function fecharFicha() {
+  if (!$('#ficha').open) return;
+  $('#ficha').close();
+  if (history.state?.ficha) history.go(-history.state.nivel);
+  else if (lerRota()?.ficha) gravarRota('replace');
+}
+
+async function aplicarRota() {
+  const r = lerRota();
+  if (!r || !viewPermitida(r.view) || (r.ficha?.tipo === 'portfolio' && !viewPermitida('portfolio'))) {
+    gravarRota('replace', history.state);
+    return;
+  }
+  aplicandoRota = true;
+  try {
+    if (r.view === 'competicao') {
+      if (S.view !== 'competicao' || S.compId !== r.compId) abrirCompeticao(r.compId);
+    } else if (S.view !== r.view) {
+      fecharFichaNavegando();
+      S.view = r.view;
+      await carregarEstado();
+      render();
+      window.scrollTo(0, 0);
+    }
+    const atual = $('#ficha').open ? S.ficha?.ref : null;
+    if (r.ficha && !mesmaFicha(atual, r.ficha)) {
+      if (atual && mesmaFicha(S.pilha[S.pilha.length - 1], r.ficha)) await voltarFicha();
+      else await abrir(r.ficha.tipo, r.ficha.id, r.ficha.extra, false);
+    } else if (!r.ficha && atual) fecharFichaNavegando();
+  } catch (e) { avisar(e.message); } finally { aplicandoRota = false; }
+}
+
+window.addEventListener('popstate', () => { aplicarRota(); });
+
+// Esc com a ficha aberta: fecha pelo mesmo caminho do botão Fechar.
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && $('#ficha').open) { ev.preventDefault(); fecharFicha(); }
+});
+
+// Celular: os filtros ficam recolhidos (só a busca por nome à vista) até a pessoa abrir.
+function botaoFiltros(formId) {
+  const [f, vazios] = formId === 'form-filtros' ? [S.filtros, FILTROS_VAZIOS] : [S.filtrosClubes, FILTROS_CLUBES];
+  const n = Object.keys(vazios).filter((k) => k !== 'q' && k !== 'ordem' && String(f[k] ?? '') !== String(vazios[k] ?? '')).length;
+  const aberto = S.filtrosAbertos[formId];
+  return `<button type="button" class="btn filtros-botao" data-filtros="${formId}" aria-expanded="${aberto}" aria-controls="${formId}">${aberto ? 'Esconder filtros' : 'Mais filtros'}${n ? ` · ${n} ${n === 1 ? 'ativo' : 'ativos'}` : ''}</button>`;
 }
 
 function topoFicha(olho, titulo, subtitulo) {
@@ -417,12 +524,13 @@ async function renderClubes() {
   const comps = S.comps.filter((c) => !f.genero || c.genero === f.genero).map((c) => [c.id, `${c.nome} ${c.ano}`]);
   $('#conteudo').innerHTML = `
     <div class="topo"><div><p class="olho">Mercado</p><h1>Clubes</h1><p class="sub">Resultados, gols, uso de jovens e necessidade de cada clube nas competições coletadas. Clique num clube para ver o elenco${SITE ? '' : ' e as atletas do portfólio que combinam com ele'}.</p></div></div>
-    <form class="filtros-grade cartao" id="form-clubes">
+    <form class="filtros-grade cartao ${S.filtrosAbertos['form-clubes'] ? '' : 'filtros-recolhidos'}" id="form-clubes">
       <label class="largo">Nome<input name="q" type="search" value="${esc(f.q)}"></label>
       <label>Gênero<select name="genero">${opcoes([['masculino', 'Masculino'], ['feminino', 'Feminino']], f.genero, 'Todos')}</select></label>
       <label class="largo">Competição<select name="comp">${opcoes(comps, f.comp, 'Todas coletadas')}</select></label>
       <label>Estado<select name="uf">${opcoes(S.ufs.map((u) => [u, u]), f.uf, 'Brasil inteiro')}</select></label>
       <label class="largo">Ordenar por<select name="ordem">${opcoes([['aprov', 'Melhor aproveitamento'], ['jovens', 'Mais minutos para jovens'], ['ataque', 'Mais precisa de ataque'], ['defesa', 'Mais precisa de defesa'], ['nome', 'Nome']], f.ordem, null)}</select></label>
+      ${botaoFiltros('form-clubes')}
     </form>
     <div id="lista-clubes"><div class="cartao vazio">Carregando…</div></div>`;
   listarClubes();
@@ -436,14 +544,14 @@ async function listarClubes() {
   const el = $('#lista-clubes');
   if (!el) return;
   if (!lista.length) { el.innerHTML = '<div class="cartao vazio">Nenhum clube com esses filtros.</div>'; return; }
-  el.innerHTML = `<p class="contagem">${num(lista.length)} clubes.</p><div class="tabela-caixa"><table>
+  el.innerHTML = `<p class="contagem">${num(lista.length)} clubes.</p><div class="tabela-caixa tabela-cartoes"><table>
     <thead><tr><th>Clube</th><th>Competição</th><th class="dir">Jogos</th><th class="dir">Aprov.</th><th class="dir">Gols feitos</th><th class="dir">Gols sofridos</th><th>Minutos p/ até 21</th><th class="dir">Idade média</th><th>Goleiro(a)</th></tr></thead>
     <tbody>${lista.map((c) => `<tr data-clube="${c.id}" data-comp="${esc(c.competicaoId)}" tabindex="0">
-      <td><b>${esc(c.nome)}</b><small>${esc(c.uf || '')}</small></td><td><small class="forte">${esc(c.competicao)}</small></td>
-      <td class="dir">${c.jogos}<small>${c.v}V ${c.e}E ${c.d}D</small></td><td class="dir num">${c.aprov}%</td>
-      <td class="dir">${dec(c.gpj)}<small>por jogo</small></td><td class="dir">${dec(c.gcj)}<small>por jogo</small></td>
-      <td>${c.pctJovens !== null ? barra(c.pctJovens) : '—'}</td><td class="dir">${c.idadeMedia !== null ? dec(c.idadeMedia) : '—'}</td>
-      <td>${c.goleiro ? `${esc(c.goleiro.nome)}<small>${c.goleiro.idade ?? '—'} anos · ${c.goleiro.perc}%</small>` : '—'}</td></tr>`).join('')}</tbody></table></div>`;
+      <td class="cartao-largo"><b>${esc(c.nome)}</b><small>${esc(c.uf || '')}</small></td><td class="cartao-largo"><small class="forte">${esc(c.competicao)}</small></td>
+      <td class="dir" data-rotulo="Jogos">${c.jogos}<small>${c.v}V ${c.e}E ${c.d}D</small></td><td class="dir num" data-rotulo="Aprov.">${c.aprov}%</td>
+      <td class="dir" data-rotulo="Gols feitos">${dec(c.gpj)}<small>por jogo</small></td><td class="dir" data-rotulo="Gols sofridos">${dec(c.gcj)}<small>por jogo</small></td>
+      <td class="cartao-duplo" data-rotulo="Minutos p/ até 21">${c.pctJovens !== null ? barra(c.pctJovens) : '—'}</td><td class="dir" data-rotulo="Idade média">${c.idadeMedia !== null ? dec(c.idadeMedia) : '—'}</td>
+      <td class="cartao-largo" data-rotulo="Goleiro(a)">${c.goleiro ? `${esc(c.goleiro.nome)}<small>${c.goleiro.idade ?? '—'} anos · ${c.goleiro.perc}%</small>` : '—'}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 // ---------------- Portfólio ----------------
@@ -519,7 +627,7 @@ async function renderCompeticoes() {
 }
 
 function abrirCompeticao(id) {
-  if ($('#ficha').open) $('#ficha').close();
+  fecharFichaNavegando();
   Object.assign(S, { view: 'competicao', compId: id, comp: null, compAba: 'destaques', compFiltros: { ...COMP_FILTROS_VAZIOS } });
   render();
   window.scrollTo(0, 0);
@@ -894,6 +1002,8 @@ document.addEventListener('input', (ev) => {
   if (form) {
     const alvo = form.id === 'form-filtros' ? S.filtros : S.filtrosClubes;
     alvo[ev.target.name] = ev.target.value;
+    const botao = form.querySelector('[data-filtros]');
+    if (botao) botao.outerHTML = botaoFiltros(form.id);
     if (ev.target.name === 'genero') { alvo.comp = ''; (form.id === 'form-filtros' ? renderBuscar : renderClubes)(); return; }
     clearTimeout(tempoFiltro);
     tempoFiltro = setTimeout(form.id === 'form-filtros' ? buscar : listarClubes, 250);
@@ -913,12 +1023,20 @@ document.addEventListener('click', async (ev) => {
     if (t.closest('[data-inicio]')) {
       ev.preventDefault();
       S.view = SITE && document.body.classList.contains('sem-base') ? 'assinatura' : 'buscar';
-      if ($('#ficha').open) $('#ficha').close();
+      fecharFichaNavegando();
       await carregarEstado(); render(); window.scrollTo(0, 0);
       return;
     }
     const nav = t.closest('[data-view]');
-    if (nav) { S.view = nav.dataset.view; if ($('#ficha').open) $('#ficha').close(); await carregarEstado(); render(); return; }
+    if (nav) { S.view = nav.dataset.view; fecharFichaNavegando(); await carregarEstado(); render(); return; }
+    const filtros = t.closest('[data-filtros]');
+    if (filtros) {
+      const id = filtros.dataset.filtros;
+      S.filtrosAbertos[id] = !S.filtrosAbertos[id];
+      $('#' + id)?.classList.toggle('filtros-recolhidos', !S.filtrosAbertos[id]);
+      filtros.outerHTML = botaoFiltros(id);
+      return;
+    }
     if (t.closest('[data-sair]')) { if (SITE) { await SITE.sair(); return; } await api('POST', '/api/sair', {}); location.href = '/'; return; }
     const copiar = t.closest('[data-copiar]');
     if (copiar) { await navigator.clipboard.writeText(copiar.dataset.copiar).catch(() => null); avisar('Endereço copiado.'); return; }
@@ -959,8 +1077,12 @@ document.addEventListener('click', async (ev) => {
     }
     if (t.closest('[data-limpar]')) { S.filtros = { ...FILTROS_VAZIOS }; renderBuscar(); return; }
     if (t.closest('[data-exportar]')) { await exportarPlanilha(); return; }
-    if (t.closest('[data-fechar]')) { $('#ficha').close(); return; }
-    if (t.closest('[data-voltar]')) { await voltarFicha(); return; }
+    if (t.closest('[data-fechar]')) { fecharFicha(); return; }
+    if (t.closest('[data-voltar]')) {
+      // Ficha aberta por cima de outra: o voltar da ficha usa o histórico, igual ao botão voltar do celular.
+      if (history.state?.ficha && history.state.nivel > 1 && S.pilha.length) history.back(); else await voltarFicha();
+      return;
+    }
     const naFicha = Boolean(t.closest('#ficha'));
     const abrirAtleta = t.closest('[data-abrir], [data-atleta]');
     if (abrirAtleta) { await abrir('atleta', abrirAtleta.dataset.abrir || abrirAtleta.dataset.atleta, {}, naFicha); return; }
@@ -1001,7 +1123,7 @@ document.addEventListener('click', async (ev) => {
       return;
     }
     if (t.closest('[data-ver-coleta]')) {
-      S.view = 'base'; if ($('#ficha').open) $('#ficha').close();
+      S.view = 'base'; fecharFichaNavegando();
       await carregarEstado(); render();
       $('.progresso')?.scrollIntoView({ block: 'nearest' });
       return;
@@ -1111,8 +1233,10 @@ document.addEventListener('submit', async (ev) => {
 });
 
 function iniciarApp() {
-  return carregarEstado().then(() => {
-    render();
+  return carregarEstado().then(async () => {
+    aplicandoRota = true;
+    try { render(); } finally { aplicandoRota = false; }
+    if (lerRota()) await aplicarRota(); else gravarRota('replace');
     if (S.coleta.rodando) acompanharColeta();
   }).catch(() => {
     $('#conteudo').innerHTML = `<div class="cartao vazio">Não foi possível abrir os dados. ${SITE ? 'Recarregue a página.' : 'Feche e abra o Scout Nemo novamente.'}</div>`;

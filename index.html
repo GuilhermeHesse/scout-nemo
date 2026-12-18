@@ -5,11 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Scout Nemo · Scouting de atletas</title>
   <meta name="description" content="Scouting de atletas com base em dados reais: minutos, gols e desempenho jogo a jogo, da base ao profissional, tirados das súmulas da CBF e das federações estaduais.">
-  <meta name="robots" content="noindex">
+  <link rel="canonical" href="https://guilhermehesse.github.io/scout-nemo/">
+  <meta name="theme-color" content="#0b1f3f">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Scout Nemo">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:url" content="https://guilhermehesse.github.io/scout-nemo/">
+  <meta property="og:title" content="Scout Nemo · Scouting de atletas com base em dados reais">
+  <meta property="og:description" content="Minutos, gols e desempenho jogo a jogo, da base ao profissional, no masculino e no feminino. Súmulas da CBF e das federações estaduais.">
+  <meta property="og:image" content="https://guilhermehesse.github.io/scout-nemo/previa.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Scout Nemo: scouting de atletas com base em dados reais">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%231f5fd6'/%3E%3Ccircle cx='24' cy='24' r='12.5' fill='none' stroke='white' stroke-width='3'/%3E%3Ccircle cx='24' cy='24' r='3.5' fill='white'/%3E%3Cpath d='M24 5v8M24 35v8M5 24h8M35 24h8' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=202612181835">
-  <link rel="stylesheet" href="site.css?v=202612181835">
+  <link rel="stylesheet" href="styles.css?v=202612181904">
+  <link rel="stylesheet" href="site.css?v=202612181904">
 </head>
 <body class="na-entrada sem-base">
   <div id="entrada" class="entrada"><div class="cartao vazio carregando-base"><span class="giro" aria-hidden="true"></span><b>Carregando…</b></div></div>
@@ -20,19 +33,19 @@
       <button data-view="competicoes" data-precisa-base><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0zM8 6H4.5a3 3 0 003.6 4.2M16 6h3.5a3 3 0 01-3.6 4.2M12 13v4M8.5 20h7M10 17h4v3h-4z"/></svg><span>Competições</span></button>
       <button data-view="clubes" data-precisa-base><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/></svg><span>Clubes</span></button>
       <button data-view="assinatura"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-3.8 3.9-6 7.5-6s6.7 2.2 7.5 6"/></svg><span>Minha assinatura</span></button>
-      <button data-view="admin" data-so-admin hidden><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="18" cy="18" r="2.2"/></svg><span>Administração</span></button>
+      <button data-view="admin" data-so-admin hidden><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="18" cy="18" r="2.2"/></svg><span>Administração</span><span class="nav-contador" id="contador-admin" hidden></span></button>
       <button type="button" class="sair-nav" data-sair title="Sair da conta neste aparelho"><svg viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg><span>Sair</span></button>
       <p class="rodape-nav" id="rodape-nav">Dados públicos da CBF e das federações estaduais.</p>
     </nav>
-    <main id="conteudo"></main>
+    <div class="coluna-app"><div id="faixa-site" class="faixa-site" hidden></div><main id="conteudo"></main></div>
   </div>
   <dialog id="ficha" aria-labelledby="ficha-titulo"></dialog>
   <div id="aviso" role="status" aria-live="polite"></div>
-  <script src="config.js?v=202612181835"></script>
-  <script src="supabase.js?v=202612181835"></script>
-  <script src="qrcode.js?v=202612181835"></script>
-  <script src="regras.js?v=202612181835"></script>
-  <script src="site.js?v=202612181835"></script>
-  <script src="app.js?v=202612181835"></script>
+  <script src="config.js?v=202612181904"></script>
+  <script src="supabase.js?v=202612181904"></script>
+  <script src="qrcode.js?v=202612181904"></script>
+  <script src="regras.js?v=202612181904"></script>
+  <script src="site.js?v=202612181904"></script>
+  <script src="app.js?v=202612181904"></script>
 </body>
 </html>
