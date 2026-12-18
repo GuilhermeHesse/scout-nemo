@@ -751,8 +751,10 @@ function cartaoSite() {
       ${st.conectado ? `<button class="btn prim" data-publicar-site ${st.rodando ? 'disabled' : ''}>${st.rodando ? 'Publicando…' : 'Publicar no site'}</button>` : ''}</div>
     ${st.rodando ? `<p class="sub" style="margin-top:10px">${esc(st.etapa || '')}…</p><div class="barra"><i style="width:60%"></i></div>` : ''}
     ${st.erro ? `<p class="erro" style="margin-top:10px">${esc(st.erro)}</p>` : ''}
-    ${st.conectado ? `<p class="sub" style="margin-top:10px">${u ? `Última publicação: <b>${quando}</b>, com ${num(u.totais?.atletas)} atletas e ${num(u.totais?.jogos)} jogos.` : 'Nada publicado ainda.'}
-        Conta: ${esc(st.email)} · <button type="button" class="link" data-desconectar-site>Desconectar</button></p>`
+    ${st.conectado ? `<p class="sub" style="margin-top:10px">${u ? `Última publicação: <b>${quando}</b>${st.automatica && st.terminou_em && !st.erro ? ' (automática, ao fim da coleta)' : ''}, com ${num(u.totais?.atletas)} atletas e ${num(u.totais?.jogos)} jogos.` : 'Nada publicado ainda.'}
+        Conta: ${esc(st.email)} · <button type="button" class="link" data-desconectar-site>Desconectar</button></p>
+      <label class="check" style="display:flex;gap:8px;align-items:center;margin-top:10px;text-transform:none;letter-spacing:0;font-weight:500"><input type="checkbox" data-site-automatico ${st.automatico ? 'checked' : ''} style="width:auto">
+        Publicar sozinho no site sempre que uma atualização ou coleta de dados terminar</label>`
       : `<form id="form-site" class="linha-form" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:12px">
         <label style="flex:1;min-width:200px">E-mail da conta de administração do site<input name="email" type="email" autocomplete="username"></label>
         <label style="flex:1;min-width:160px">Senha<input name="senha" type="password" autocomplete="current-password"></label>
@@ -980,7 +982,9 @@ document.addEventListener('click', async (ev) => {
     }
     if (t.closest('[data-atualizar-tudo]')) {
       const n = S.comps.length;
-      if (!confirm(`Buscar na internet os jogos e as súmulas novos das ${n} competições da base?\n\nO app lê só o que ainda não tem. Pode levar algumas horas, e o app precisa ficar aberto até terminar. Dá para continuar usando enquanto isso.`)) return;
+      if (!S.site && S.eu?.papel === 'admin') S.site = await api('GET', '/api/site').catch(() => null);
+      const noSite = S.site?.conectado && S.site?.automatico ? '\n\nAo terminar, a base nova vai sozinha para o site dos assinantes.' : '';
+      if (!confirm(`Buscar na internet os jogos e as súmulas novos das ${n} competições da base?\n\nO app lê só o que ainda não tem. Pode levar algumas horas, e o app precisa ficar aberto até terminar. Dá para continuar usando enquanto isso.${noSite}`)) return;
       S.coleta = await api('POST', '/api/coleta/todas');
       renderAtualizar(); acompanharColeta();
       if (S.view === 'base') renderBase();
@@ -998,6 +1002,12 @@ document.addEventListener('click', async (ev) => {
       S.site = await api('POST', '/api/site/publicar');
       $('#cartao-site').outerHTML = cartaoSite();
       setTimeout(acompanharSite, 1500);
+      return;
+    }
+    const auto = t.closest('[data-site-automatico]');
+    if (auto) {
+      S.site = await api('POST', '/api/site/automatico', { ligado: auto.checked });
+      avisar(S.site.automatico ? 'O site vai receber a base nova sempre que a atualização terminar.' : 'Publicação automática desligada: use o botão "Publicar no site".');
       return;
     }
     if (t.closest('[data-desconectar-site]')) {

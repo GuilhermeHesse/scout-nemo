@@ -20,6 +20,10 @@ body.na-entrada { background: radial-gradient(110% 80% at 0% 0%, #18366a 0%, var
 .entrada-numeros div { background: rgba(255, 255, 255, .06); border: 1px solid #24467e; border-radius: 12px; padding: 14px 18px; min-width: 128px; }
 .entrada-numeros b { display: block; font: 700 26px/1.1 var(--titulo); color: #fff; letter-spacing: -.02em; }
 .entrada-numeros span { font-size: 12.5px; color: #9fb3cf; }
+.entrada-passos { margin: 6px 0 0; padding: 0; list-style: none; counter-reset: passo; display: grid; gap: 10px; }
+.entrada-passos li { counter-increment: passo; display: grid; grid-template-columns: 28px 1fr; gap: 12px; align-items: start; color: #c5d2e6; font-size: 14.5px; line-height: 1.5; }
+.entrada-passos li::before { content: counter(passo); width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #1f5fd6; color: #fff; font-weight: 700; font-size: 13px; }
+.entrada-passos b { color: #fff; font-weight: 600; }
 .entrada-atualizada, .entrada-nota { font-size: 13px !important; color: #8fa2bf !important; margin-top: 12px !important; }
 .entrada-texto .planos { margin-top: 0; }
 .entrada-texto .plano { background: rgba(255, 255, 255, .06); border-color: #24467e; color: #d5deeb; }

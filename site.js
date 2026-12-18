@@ -291,7 +291,12 @@
         ${r.atletas ? `<div class="entrada-numeros"><div><b>${num(r.atletas)}</b><span>atletas</span></div><div><b>${num(r.jogos)}</b><span>jogos com escalação</span></div><div><b>${num(r.competicoes)}</b><span>competições</span></div></div>
           <p class="entrada-atualizada">Base atualizada em ${dataBR(r.publicado_em)}.</p>` : ''}
         <h2>Planos</h2>${cartoesPlanos(planos)}
-        <p class="entrada-nota">Pagamento por Pix. O acesso é liberado depois que o pagamento é conferido.</p>
+        <h2>Como funciona</h2>
+        <ol class="entrada-passos">
+          <li><span><b>Crie a sua conta</b> com nome, WhatsApp e e-mail.</span></li>
+          <li><span><b>Escolha o plano</b> e pague por Pix.</span></li>
+          <li><span><b>Envie o comprovante</b> pelo WhatsApp. O acesso é liberado assim que o pagamento é conferido.</span></li>
+        </ol>
       </section>
       <section class="entrada-cartao cartao">
         ${modo === 'entrar' || modo === 'criar' ? `<div class="abas"><button type="button" class="${modo === 'entrar' ? 'ativa' : ''}" data-modo="entrar">Entrar</button><button type="button" class="${modo === 'criar' ? 'ativa' : ''}" data-modo="criar">Criar conta</button></div>` : `<h2>${modo === 'esqueci' ? 'Esqueci a senha' : 'Nova senha'}</h2>`}
@@ -300,6 +305,11 @@
         ${formularios[modo]}
       </section></div>`;
   }
+
+  function jaEntrou() {
+    try { localStorage.setItem('scout-ja-entrou', '1'); } catch { /* navegador sem armazenamento */ }
+  }
+  jaEntrou.antes = () => { try { return localStorage.getItem('scout-ja-entrou') === '1'; } catch { return false; } };
 
   function erroEntrada(texto) {
     const el = $('#erro-entrada');
@@ -391,7 +401,7 @@
               <form id="form-ja-paguei" data-pedido="${p.id}" class="linha-form">
                 <label>Identificador do Pix (opcional)<input name="identificador" placeholder="E0000000020261218..." maxlength="64"></label>
                 <button class="btn">Avisar que paguei</button></form></details></li>
-          <li><b>Aguarde a conferência.</b> O acesso de ${p.dias} dias é liberado assim que o pagamento for confirmado.</li>
+          <li><span><b>Aguarde a conferência.</b> O acesso de ${p.dias} dias é liberado assim que o pagamento for confirmado.</span></li>
         </ol></div>`
         : '<p class="sub">Os dados do Pix ainda não foram configurados. Tente de novo mais tarde.</p>'}
       <div class="linha-botoes"><button type="button" class="btn perigo" data-cancelar-pedido="${p.id}">Cancelar pedido</button></div></section>`;
@@ -602,6 +612,7 @@
           ev.preventDefault(); erroEntrada(''); botao.disabled = true;
           const r = await q(sb.auth.signInWithPassword({ email: dados.email.trim(), password: dados.senha }));
           E.usuario = r.user;
+          jaEntrou();
           await entrarNoApp();
         } else if (f.id === 'form-criar') {
           ev.preventDefault(); erroEntrada('');
@@ -614,6 +625,7 @@
             email: dados.email.trim(), password: dados.senha,
             options: { data: { nome: dados.nome.trim(), telefone: dados.telefone }, emailRedirectTo: location.origin + location.pathname },
           }));
+          jaEntrou();
           if (r.session) { E.usuario = r.user; await entrarNoApp(); } else await telaEntrada('entrar', 'Conta criada. Enviamos um link de confirmação para o seu e-mail: clique nele e depois entre aqui.' + (NESTE_PC ? ' Abra o e-mail neste computador.' : ''));
         } else if (f.id === 'form-esqueci') {
           ev.preventDefault(); erroEntrada(''); botao.disabled = true;
@@ -750,7 +762,9 @@
     });
     const { data } = await sb.auth.getSession();
     if (location.hash.includes('type=recovery')) return telaEntrada('nova-senha');
-    if (!data.session) return telaEntrada();
+    // Quem chega pela primeira vez neste aparelho cai direto em "Criar conta"; quem já tem conta, em "Entrar".
+    if (!data.session) return telaEntrada(jaEntrou.antes() ? 'entrar' : 'criar');
+    jaEntrou();
     E.usuario = data.session.user;
     return entrarNoApp();
   }

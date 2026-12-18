@@ -99,6 +99,19 @@ select { appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmln
 
 /* ---------- Tabelas ---------- */
 .tabela-caixa { overflow-x: auto; background: var(--cartao); border: 1px solid var(--linha); border-radius: var(--raio); box-shadow: var(--sombra); }
+/* Listas grandes (atletas, clubes, destaques): a caixa cabe na tela e rola por dentro, então a barra de
+   rolagem para o lado fica sempre à vista, e o cabeçalho acompanha a rolagem. A sombra na borda direita
+   (ou esquerda) avisa que há mais colunas daquele lado. */
+.tabela-caixa:not(.sem-borda) {
+  overflow: auto; max-height: calc(100vh - 96px); scrollbar-gutter: auto;
+  background:
+    linear-gradient(to right, var(--cartao) 30%, rgba(255, 255, 255, 0)) left center / 40px 100% no-repeat local,
+    linear-gradient(to left, var(--cartao) 30%, rgba(255, 255, 255, 0)) right center / 40px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, rgba(14, 26, 43, .2), rgba(14, 26, 43, 0)) left center / 16px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, rgba(14, 26, 43, .2), rgba(14, 26, 43, 0)) right center / 16px 100% no-repeat scroll,
+    var(--cartao);
+}
+.tabela-caixa:not(.sem-borda) thead th { position: sticky; top: 0; z-index: 2; }
 table { border-collapse: collapse; width: 100%; min-width: 620px; }
 th { font-size: 10.5px; color: var(--sutil); font-weight: 600; letter-spacing: .12em; text-transform: uppercase; text-align: left; padding: 14px 16px; border-bottom: 1px solid var(--linha); white-space: nowrap; background: #f7f9fc; }
 td { padding: 13px 16px; border-bottom: 1px solid #eaeef4; vertical-align: middle; }
