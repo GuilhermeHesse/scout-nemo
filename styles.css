@@ -36,6 +36,12 @@ a { color: var(--destaque-escuro); }
   position: sticky; top: 0; height: 100vh; border-right: 1px solid #0d2141;
 }
 .marca { display: flex; align-items: center; gap: 12px; padding: 0 10px 26px; margin-bottom: 10px; border-bottom: 1px solid #1d3560; }
+a.marca { text-decoration: none; color: inherit; cursor: pointer; border-radius: 10px; }
+a.marca svg { transition: transform .15s; }
+a.marca:hover svg { transform: scale(1.05); }
+a.marca:focus-visible { outline: 2px solid var(--destaque-claro); outline-offset: 4px; }
+.lateral .sair-nav { margin-top: 8px; border-top: 1px solid #1d3560; border-radius: 0 0 8px 8px; padding-top: 14px; }
+.lateral .sair-nav:hover { background: rgba(255, 255, 255, .06); color: #fff; }
 .marca svg { width: 42px; height: 42px; flex: none; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .35)); }
 .marca b { display: block; font: 700 22px/1 var(--titulo); color: #fff; letter-spacing: -.02em; white-space: nowrap; }
 .marca b span { color: var(--destaque-claro); }
@@ -346,4 +352,9 @@ table.mini tr.linha-regiao small { display: block; font-weight: 500; color: var(
   .atualizar { margin: 0 0 0 auto; padding: 0 0 0 6px; display: flex; align-items: center; }
   .atualizar small, .mini-barra { display: none; }
   .lateral .atualizar-btn { width: auto; padding: 8px 12px; white-space: nowrap; }
+}
+
+/* Celular: o "Sair" fica preso no canto direito da barra de cima, sempre à vista. */
+@media (max-width: 900px) {
+  .lateral .sair-nav { position: sticky; right: -12px; z-index: 1; flex: none; margin: 0 0 0 auto; padding: 8px 12px; border-top: 0; border-left: 1px solid #1d3560; border-radius: 0; background: var(--marinho); box-shadow: -10px 0 12px -4px var(--marinho); }
 }

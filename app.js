@@ -61,6 +61,8 @@ function opcoes(lista, atual, vazio) {
 function render() {
   const ativa = S.view === 'competicao' ? 'competicoes' : S.view;
   $$('.lateral button').forEach((b) => b.classList.toggle('ativo', b.dataset.view === ativa));
+  // "Sair" no menu: quem entra com login (site e acesso remoto). Neste computador não há login.
+  $$('[data-so-remoto]').forEach((b) => { b.hidden = !(S.eu && !S.eu.local); });
   if (S.totais) {
     $('#rodape-nav').innerHTML = `<b>${num(S.totais.atletas)}</b> atletas · <b>${num(S.totais.clubes)}</b> clubes<br><b>${num(S.totais.jogos)}</b> jogos com escalação<br>Fontes: CBF e federações estaduais.`
       + (S.eu && !S.eu.local ? `<span class="quem">Conectado como <b>${esc(S.eu.nome)}</b><button type="button" class="link" data-sair>Sair</button></span>` : '');
@@ -908,6 +910,13 @@ document.addEventListener('change', (ev) => {
 document.addEventListener('click', async (ev) => {
   const t = ev.target;
   try {
+    if (t.closest('[data-inicio]')) {
+      ev.preventDefault();
+      S.view = SITE && document.body.classList.contains('sem-base') ? 'assinatura' : 'buscar';
+      if ($('#ficha').open) $('#ficha').close();
+      await carregarEstado(); render(); window.scrollTo(0, 0);
+      return;
+    }
     const nav = t.closest('[data-view]');
     if (nav) { S.view = nav.dataset.view; if ($('#ficha').open) $('#ficha').close(); await carregarEstado(); render(); return; }
     if (t.closest('[data-sair]')) { if (SITE) { await SITE.sair(); return; } await api('POST', '/api/sair', {}); location.href = '/'; return; }
