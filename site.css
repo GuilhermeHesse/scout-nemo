@@ -131,3 +131,8 @@ label.check input { width: auto; margin-top: 2px; flex: none; }
   .pedido-adm { grid-template-columns: minmax(0, 1fr); }
   .pedido-adm .linha-botoes { justify-content: flex-start; }
 }
+
+/* Celular: contador de pedidos em cima do ícone de Administração. */
+@media (max-width: 900px) {
+  .lateral button[data-view] .nav-contador { position: absolute; top: 2px; left: calc(50% + 5px); margin: 0; min-width: 17px; height: 17px; padding: 0 4px; line-height: 17px; font-size: 10px; border-radius: 9px; }
+}

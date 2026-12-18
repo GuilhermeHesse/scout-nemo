@@ -21,19 +21,19 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='12' fill='%231f5fd6'/%3E%3Ccircle cx='24' cy='24' r='12.5' fill='none' stroke='white' stroke-width='3'/%3E%3Ccircle cx='24' cy='24' r='3.5' fill='white'/%3E%3Cpath d='M24 5v8M24 35v8M5 24h8M35 24h8' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=202612181904">
-  <link rel="stylesheet" href="site.css?v=202612181904">
+  <link rel="stylesheet" href="styles.css?v=202612181925">
+  <link rel="stylesheet" href="site.css?v=202612181925">
 </head>
 <body class="na-entrada sem-base">
   <div id="entrada" class="entrada"><div class="cartao vazio carregando-base"><span class="giro" aria-hidden="true"></span><b>Carregando…</b></div></div>
   <div class="app" hidden>
     <nav class="lateral" aria-label="Principal">
       <a class="marca" href="./" data-inicio title="Voltar ao início" aria-label="Scout Nemo: voltar ao início"><svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="marca-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d7bf0"/><stop offset="1" stop-color="#1649a8"/></linearGradient></defs><rect width="48" height="48" rx="12" fill="url(#marca-grad)"/><circle cx="24" cy="24" r="12.5" fill="none" stroke="#fff" stroke-width="2.6"/><circle cx="24" cy="24" r="3.2" fill="#fff"/><path d="M24 6.5v7M24 34.5v7M6.5 24h7M34.5 24h7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg><div><b>Scout <span>Nemo</span></b><small>Scouting de atletas</small></div></a>
-      <button data-view="buscar" data-precisa-base><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><span>Buscar atletas</span></button>
-      <button data-view="competicoes" data-precisa-base><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0zM8 6H4.5a3 3 0 003.6 4.2M16 6h3.5a3 3 0 01-3.6 4.2M12 13v4M8.5 20h7M10 17h4v3h-4z"/></svg><span>Competições</span></button>
-      <button data-view="clubes" data-precisa-base><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/></svg><span>Clubes</span></button>
-      <button data-view="assinatura"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-3.8 3.9-6 7.5-6s6.7 2.2 7.5 6"/></svg><span>Minha assinatura</span></button>
-      <button data-view="admin" data-so-admin hidden><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="18" cy="18" r="2.2"/></svg><span>Administração</span><span class="nav-contador" id="contador-admin" hidden></span></button>
+      <button data-view="buscar" data-curto="Buscar" data-precisa-base><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><span>Buscar atletas</span></button>
+      <button data-view="competicoes" data-curto="Competições" data-precisa-base><svg viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 01-8 0zM8 6H4.5a3 3 0 003.6 4.2M16 6h3.5a3 3 0 01-3.6 4.2M12 13v4M8.5 20h7M10 17h4v3h-4z"/></svg><span>Competições</span></button>
+      <button data-view="clubes" data-curto="Clubes" data-precisa-base><svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/></svg><span>Clubes</span></button>
+      <button data-view="assinatura" data-curto="Assinatura"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.8"/><path d="M4.5 20c.8-3.8 3.9-6 7.5-6s6.7 2.2 7.5 6"/></svg><span>Minha assinatura</span></button>
+      <button data-view="admin" data-curto="Admin" data-so-admin hidden><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/><circle cx="18" cy="18" r="2.2"/></svg><span>Administração</span><span class="nav-contador" id="contador-admin" hidden></span></button>
       <button type="button" class="sair-nav" data-sair title="Sair da conta neste aparelho"><svg viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4M10 16l-4-4 4-4M6 12h10"/></svg><span>Sair</span></button>
       <p class="rodape-nav" id="rodape-nav">Dados públicos da CBF e das federações estaduais.</p>
     </nav>
@@ -41,11 +41,11 @@
   </div>
   <dialog id="ficha" aria-labelledby="ficha-titulo"></dialog>
   <div id="aviso" role="status" aria-live="polite"></div>
-  <script src="config.js?v=202612181904"></script>
-  <script src="supabase.js?v=202612181904"></script>
-  <script src="qrcode.js?v=202612181904"></script>
-  <script src="regras.js?v=202612181904"></script>
-  <script src="site.js?v=202612181904"></script>
-  <script src="app.js?v=202612181904"></script>
+  <script src="config.js?v=202612181925"></script>
+  <script src="supabase.js?v=202612181925"></script>
+  <script src="qrcode.js?v=202612181925"></script>
+  <script src="regras.js?v=202612181925"></script>
+  <script src="site.js?v=202612181925"></script>
+  <script src="app.js?v=202612181925"></script>
 </body>
 </html>

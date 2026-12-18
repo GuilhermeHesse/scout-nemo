@@ -4,4 +4,4 @@ window.SCOUT_CONFIG = {
   supabaseUrl: 'https://yyszwrxqzekgkdjbaakl.supabase.co',
   chave: 'sb_publishable_ELZeMj8yhlT-iV1kfbt7Ig_F6gGtoCH',
 };
-window.SCOUT_CONFIG.versao = '202612181904';
+window.SCOUT_CONFIG.versao = '202612181925';

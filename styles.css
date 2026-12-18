@@ -383,3 +383,25 @@ table.mini tr.linha-regiao small { display: block; font-weight: 500; color: var(
   .tabela-cartoes td[data-rotulo] small { font-weight: 400; }
   .tabela-cartoes .perc { min-width: 0; width: 100%; }
 }
+
+/* Celular: menu em duas linhas, tudo à vista. Em cima a marca e as ações (Atualizar, Sair);
+   embaixo todas as telas lado a lado, com ícone e nome curto (sem rolagem escondida). */
+@media (max-width: 900px) {
+  .lateral { flex-wrap: wrap; overflow: visible; row-gap: 6px; column-gap: 4px; padding: 8px 12px 0; }
+  .lateral::before { content: ''; order: 2; flex: 0 0 100%; height: 0; }
+  .lateral .marca { order: 0; margin-right: auto; border-right: 0; }
+  .lateral .atualizar { order: 1; margin: 0; }
+  .lateral .sair-nav { order: 1; position: static; margin: 0; padding: 8px 10px; border-left: 0; border-radius: 8px; box-shadow: none; background: none; }
+  .lateral button[data-view] { order: 3; flex: 1 1 0; min-width: 0; flex-direction: column; justify-content: center; gap: 3px; padding: 6px 0 8px; border-radius: 8px 8px 0 0; font-size: 10px; font-weight: 600; letter-spacing: 0; text-align: center; line-height: 1.2; }
+  .lateral button[data-view] > span:not(.nav-contador) { display: none; }
+  .lateral button[data-view]::after { content: attr(data-curto); display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lateral button[data-view] svg { width: 20px; height: 20px; }
+  .lateral button.ativo { background: rgba(110, 164, 255, .14); }
+  .lateral button.ativo::before { left: 18%; right: 18%; bottom: 0; top: auto; height: 3px; border-radius: 3px 3px 0 0; }
+}
+/* Menu do app do computador (7 telas): no celular estreito, duas linhas de 4. */
+@media (max-width: 560px) {
+  .lateral.menu-longo button[data-view] { flex: 0 0 calc(25% - 3px); border-radius: 8px; padding-inline: 0; font-size: 10px; letter-spacing: 0; }
+  /* Com duas linhas de telas o menu fica alto: rola junto com a página em vez de ficar preso no topo. */
+  .lateral.menu-longo { position: relative; padding-bottom: 6px; }
+}
