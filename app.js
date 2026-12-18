@@ -734,7 +734,49 @@ function renderBase() {
       <ul class="log">${(c.mensagens || []).slice(0, 6).map((m) => `<li>${esc(m)}</li>`).join('')}</ul>
     </section>
     <section class="grade-2">${grupo('masculino', 'Masculino')}${grupo('feminino', 'Feminino')}</section>
+    ${!SITE && S.eu?.papel === 'admin' ? cartaoSite() : ''}
     <p class="nota-legal">Cada competição leva de 10 minutos a 1 hora e meia, porque o app espera entre uma página e outra para não sobrecarregar o site da CBF. A coleta só avança com o app aberto. Se parar no meio, a próxima continua de onde parou.</p>`;
+}
+
+// ---------------- Site dos assinantes (publicação) ----------------
+// Publica no site uma cópia da base sem acompanhamentos, contatos, anotações, portfólio e usuários.
+
+function cartaoSite() {
+  const st = S.site;
+  if (!st) { if (!S.siteBuscando) buscarSite(); return '<section class="cartao" id="cartao-site"><h2>Site dos assinantes</h2><p class="sub">Carregando…</p></section>'; }
+  const u = st.ultima;
+  const quando = u ? new Date(u.publicado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
+  return `<section class="cartao" id="cartao-site"><div class="topo" style="margin:0"><div><h2 style="margin:0">Site dos assinantes</h2>
+      <p class="sub">Publica no site uma cópia da base <b>sem</b> acompanhamentos, contatos, anotações, portfólio, usuários e configurações. <a href="${esc(st.endereco)}" target="_blank" rel="noopener">Abrir o site</a></p></div>
+      ${st.conectado ? `<button class="btn prim" data-publicar-site ${st.rodando ? 'disabled' : ''}>${st.rodando ? 'Publicando…' : 'Publicar no site'}</button>` : ''}</div>
+    ${st.rodando ? `<p class="sub" style="margin-top:10px">${esc(st.etapa || '')}…</p><div class="barra"><i style="width:60%"></i></div>` : ''}
+    ${st.erro ? `<p class="erro" style="margin-top:10px">${esc(st.erro)}</p>` : ''}
+    ${st.conectado ? `<p class="sub" style="margin-top:10px">${u ? `Última publicação: <b>${quando}</b>, com ${num(u.totais?.atletas)} atletas e ${num(u.totais?.jogos)} jogos.` : 'Nada publicado ainda.'}
+        Conta: ${esc(st.email)} · <button type="button" class="link" data-desconectar-site>Desconectar</button></p>`
+      : `<form id="form-site" class="linha-form" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:12px">
+        <label style="flex:1;min-width:200px">E-mail da conta de administração do site<input name="email" type="email" autocomplete="username"></label>
+        <label style="flex:1;min-width:160px">Senha<input name="senha" type="password" autocomplete="current-password"></label>
+        <button class="btn prim">Conectar</button></form>
+        <p class="sub" style="margin-top:8px">A senha não fica guardada: o app guarda só a conexão, que pode ser desfeita a qualquer momento.</p>`}
+  </section>`;
+}
+
+async function buscarSite() {
+  S.siteBuscando = true;
+  try { S.site = await api('GET', '/api/site'); } catch { S.site = null; }
+  S.siteBuscando = false;
+  const el = $('#cartao-site');
+  if (el && S.site) el.outerHTML = cartaoSite();
+  if (S.site?.rodando) setTimeout(acompanharSite, 2000);
+}
+
+async function acompanharSite() {
+  const antes = S.site?.rodando;
+  try { S.site = await api('GET', '/api/site'); } catch { return; }
+  const el = $('#cartao-site');
+  if (el) el.outerHTML = cartaoSite();
+  if (S.site.rodando) setTimeout(acompanharSite, 2000);
+  else if (antes) avisar(S.site.erro ? 'A publicação não terminou.' : 'Base publicada no site.');
 }
 
 let relogioColeta = null;
@@ -951,6 +993,19 @@ document.addEventListener('click', async (ev) => {
       $('.progresso')?.scrollIntoView({ block: 'nearest' });
       return;
     }
+    if (t.closest('[data-publicar-site]')) {
+      if (!confirm('Publicar a base atual no site dos assinantes?\n\nVai uma cópia sem acompanhamentos, contatos, anotações, portfólio e usuários. Leva cerca de 1 minuto.')) return;
+      S.site = await api('POST', '/api/site/publicar');
+      $('#cartao-site').outerHTML = cartaoSite();
+      setTimeout(acompanharSite, 1500);
+      return;
+    }
+    if (t.closest('[data-desconectar-site]')) {
+      if (!confirm('Desconectar a conta do site? Para publicar de novo será preciso entrar com e-mail e senha.')) return;
+      S.site = await api('POST', '/api/site/desconectar');
+      $('#cartao-site').outerHTML = cartaoSite();
+      return;
+    }
     if (t.closest('[data-parar]')) { S.coleta = await api('POST', '/api/coleta/parar'); avisar('Parando a coleta…'); return; }
     const acomp = t.closest('[data-acompanhar]');
     if (acomp) {
@@ -1008,6 +1063,13 @@ document.addEventListener('submit', async (ev) => {
       avisar('Pessoa cadastrada. Envie a ela o endereço, o usuário e a senha inicial.');
       renderEquipe();
     } catch (e) { erro.textContent = e.message; erro.hidden = false; }
+  }
+  if (f.id === 'form-site') {
+    try {
+      S.site = await api('POST', '/api/site/conectar', { email: f.email.value, senha: f.senha.value });
+      $('#cartao-site').outerHTML = cartaoSite();
+      avisar('Conta do site conectada.');
+    } catch (e) { avisar(e.message); }
   }
   if (f.id === 'form-endereco') {
     try {

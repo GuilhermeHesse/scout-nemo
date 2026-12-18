@@ -33,12 +33,18 @@
     return data;
   }
 
+  // Site de teste aberto neste computador: os links dos e-mails apontam para cá e não abrem no celular.
+  const NESTE_PC = ['localhost', '127.0.0.1'].includes(location.hostname);
+  const AVISO_PC = '<p class="aviso-entrada">Teste neste computador: abra o e-mail aqui mesmo. No celular, o link do teste não abre.</p>';
+
   function traduzirErro(m) {
     const t = String(m || '');
     if (/Invalid login credentials/i.test(t)) return 'E-mail ou senha incorretos.';
     if (/Email not confirmed/i.test(t)) return 'Confirme seu e-mail pelo link que enviamos antes de entrar.';
     if (/User already registered/i.test(t)) return 'Já existe uma conta com este e-mail. Use "Entrar" ou "Esqueci a senha".';
     if (/Password should be at least/i.test(t)) return 'A senha precisa ter pelo menos 8 caracteres.';
+    if (/email rate limit/i.test(t)) return 'O site já enviou o máximo de e-mails permitido nesta hora. Tente de novo daqui a uma hora.';
+    if (/security purposes|only request this after/i.test(t)) return 'Por segurança, espere um minuto antes de pedir outro e-mail.';
     if (/rate limit|too many/i.test(t)) return 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.';
     if (/Failed to fetch|NetworkError/i.test(t)) return 'Sem conexão com o servidor. Confira a internet e tente de novo.';
     return t || 'Não foi possível concluir.';
@@ -268,7 +274,7 @@
         <label class="check"><input name="aceite" type="checkbox" required> Uso os dados só para análise esportiva e não repasso a base a terceiros.</label>
         <button class="btn prim largo">Criar conta</button></form>`,
       esqueci: `<form id="form-esqueci" class="form-entrada" novalidate>
-        <p class="sub">Informe o e-mail da conta. Enviamos um link para você criar uma senha nova.</p>
+        <p class="sub">Informe o e-mail da conta. Enviamos um link para você criar uma senha nova.</p>${NESTE_PC ? AVISO_PC : ''}
         <label>E-mail<input name="email" type="email" autocomplete="email" required></label>
         <button class="btn prim largo">Enviar link</button>
         <button type="button" class="link" data-modo="entrar">Voltar</button></form>`,
@@ -280,8 +286,8 @@
     el.innerHTML = `<div class="entrada-grade">
       <section class="entrada-texto">
         <div class="marca">${marcaSvg('entrada-grad')}<div><b>Scout <span>Nemo</span></b><small>Scouting de atletas</small></div></div>
-        <h1>Encontre atletas pelos minutos que eles jogam.</h1>
-        <p>Minutagem jogo a jogo, destaques de cada competição, revelações e clubes indicados, a partir das súmulas oficiais da CBF e das federações estaduais.</p>
+        <h1>Scouting de atletas com base em dados reais.</h1>
+        <p>Minutos, gols e desempenho de cada atleta, jogo a jogo, da base ao profissional, no masculino e no feminino. Tudo tirado das súmulas das competições da CBF e das federações estaduais.</p>
         ${r.atletas ? `<div class="entrada-numeros"><div><b>${num(r.atletas)}</b><span>atletas</span></div><div><b>${num(r.jogos)}</b><span>jogos com escalação</span></div><div><b>${num(r.competicoes)}</b><span>competições</span></div></div>
           <p class="entrada-atualizada">Base atualizada em ${dataBR(r.publicado_em)}.</p>` : ''}
         <h2>Planos</h2>${cartoesPlanos(planos)}
@@ -407,7 +413,7 @@
       <div class="faixa ${situacao[0]}"><b>${situacao[1]}</b>${situacao[2]}</div>
       ${aberto ? blocoPedido(aberto) : E.admin ? '' : `<section class="cartao"><h2>${ok ? 'Renovar' : 'Planos'}</h2>
         ${cartoesPlanos(E.planos, (p) => `<button type="button" class="btn prim" data-assinar="${esc(p.id)}">Assinar</button>`)}</section>`}
-      <section class="grade-2">
+      <section class="adm-formularios">
         <form class="cartao" id="form-perfil"><h2>Seus dados</h2>
           <div class="campos"><label>Nome<input name="nome" maxlength="80" value="${esc(a.nome || '')}"></label>
           <label>WhatsApp<input name="telefone" type="tel" value="${esc(a.telefone || '')}"></label></div>
@@ -428,7 +434,7 @@
     if (!E.admin) { E.app.S.view = 'assinatura'; return telaAssinatura(); }
     carregando('Carregando pedidos e assinantes…');
     try {
-      const [pedidos, assinantes, planos, ajustes, pubs] = await Promise.all([
+      const [pedidos, assinantes, planos, ajustes, pubs] = TESTE_LOCAL ? [ADM.demo.pedidos, ADM.demo.assinantes, E.planos, E.ajustes, ADM.demo.pubs] : await Promise.all([
         q(sb.from('pedidos').select('*').order('criado_em', { ascending: false }).limit(300)),
         q(sb.from('assinantes').select('*').order('criado_em', { ascending: false })),
         q(sb.from('planos').select('*').order('ordem')),
@@ -460,11 +466,12 @@
         <div class="cartao"><div class="meta-rot">Assinantes em dia</div><div class="meta-num">${ativos}</div></div>
         <div class="cartao"><div class="meta-rot">Contas criadas</div><div class="meta-num">${ADM.assinantes.length}</div></div>
       </section>
-      <section class="cartao"><h2>Pedidos em aberto</h2>${abertos.length ? `<div class="tabela-caixa sem-borda"><table class="mini">
-        <thead><tr><th>Pessoa</th><th>Pedido</th><th class="dir">Valor</th><th>Situação</th><th class="dir">Decisão</th></tr></thead>
-        <tbody>${abertos.map((p) => `<tr><td>${quem(p.user_id)}</td><td>${esc(p.plano_nome)}<small>${esc(p.codigo)} · ${dataHora(p.criado_em)}</small>${p.identificador_pix ? `<small>Pix: ${esc(p.identificador_pix)}</small>` : ''}</td>
-          <td class="dir">${real(p.valor_centavos)}</td><td>${selo(p.status)}${p.enviado_em ? `<small>avisou em ${dataHora(p.enviado_em)}</small>` : ''}</td>
-          <td class="dir"><div class="linha-botoes fim"><button type="button" class="btn prim" data-aprovar="${p.id}">Aprovar ${p.dias} dias</button><button type="button" class="btn perigo" data-recusar="${p.id}">Recusar</button></div></td></tr>`).join('')}</tbody></table></div>`
+      <section class="cartao"><h2>Pedidos em aberto</h2>${abertos.length ? `<div class="pedidos-adm">${abertos.map((p) => `<div class="pedido-adm">
+          <div class="pedido-quem">${quem(p.user_id)}</div>
+          <div><b>${esc(p.plano_nome)} · ${real(p.valor_centavos)}</b><small>${esc(p.codigo)} · ${dataHora(p.criado_em)}</small>${p.identificador_pix ? `<small>Pix: ${esc(p.identificador_pix)}</small>` : ''}</div>
+          <div>${selo(p.status)}${p.enviado_em ? `<small>avisou em ${dataHora(p.enviado_em)}</small>` : ''}</div>
+          <div class="linha-botoes fim"><button type="button" class="btn prim" data-aprovar="${p.id}">Aprovar ${p.dias} dias</button><button type="button" class="btn perigo" data-recusar="${p.id}">Recusar</button></div>
+        </div>`).join('')}</div>`
         : '<p class="sub">Nenhum pedido esperando.</p>'}</section>
       <section class="cartao"><h2>Assinantes</h2>${ADM.assinantes.length ? `<div class="tabela-caixa sem-borda"><table class="mini">
         <thead><tr><th>Pessoa</th><th>Conta criada</th><th>Acesso até</th><th class="dir">Ajustar prazo</th></tr></thead>
@@ -474,7 +481,7 @@
             <td>${a.acesso_ate ? `${em ? '<span class="selo adulto">Em dia</span>' : '<span class="selo neutro">Vencido</span>'}<small>${dataHora(a.acesso_ate)}</small>` : '<span class="selo neutro">Sem acesso</span>'}</td>
             <td class="dir"><form class="linha-form fim" data-prazo="${a.user_id}"><input type="date" name="ate" value="${a.acesso_ate ? a.acesso_ate.slice(0, 10) : ''}" aria-label="Acesso até"><button class="btn">Salvar</button>${em ? `<button type="button" class="btn perigo" data-bloquear="${a.user_id}">Bloquear</button>` : ''}</form></td></tr>`;
         }).join('')}</tbody></table></div>` : '<p class="sub">Nenhuma conta criada ainda.</p>'}</section>
-      <section class="grade-2">
+      <section class="adm-formularios">
         <form class="cartao" id="form-planos"><h2>Planos e preços</h2>
           <p class="sub">Só aparecem para venda os planos marcados como ativos e com preço.</p>
           ${E.planos.map((p) => `<div class="linha-plano" data-plano="${esc(p.id)}">
@@ -507,6 +514,11 @@
   function configurarEventos() {
     document.addEventListener('click', async (ev) => {
       const t = ev.target;
+      if (TESTE_LOCAL && t.closest('[data-ja-paguei], [data-assinar], [data-cancelar-pedido], [data-aprovar], [data-recusar], [data-bloquear]')) {
+        ev.preventDefault();
+        E.app?.avisar('Demonstração: neste modo nada é gravado nem enviado.');
+        return;
+      }
       try {
         const modo = t.closest('[data-modo]');
         if (modo) { await telaEntrada(modo.dataset.modo); return; }
@@ -578,6 +590,11 @@
 
     document.addEventListener('submit', async (ev) => {
       const f = ev.target;
+      if (TESTE_LOCAL && (['form-perfil', 'form-ja-paguei', 'form-planos', 'form-pix'].includes(f.id) || f.dataset.prazo)) {
+        ev.preventDefault(); ev.stopPropagation();
+        E.app?.avisar('Demonstração: neste modo nada é gravado nem enviado.');
+        return;
+      }
       const botao = f.querySelector('button:not([type="button"])');
       const dados = Object.fromEntries(new FormData(f).entries());
       try {
@@ -597,11 +614,11 @@
             email: dados.email.trim(), password: dados.senha,
             options: { data: { nome: dados.nome.trim(), telefone: dados.telefone }, emailRedirectTo: location.origin + location.pathname },
           }));
-          if (r.session) { E.usuario = r.user; await entrarNoApp(); } else await telaEntrada('entrar', 'Conta criada. Enviamos um link de confirmação para o seu e-mail: clique nele e depois entre aqui.');
+          if (r.session) { E.usuario = r.user; await entrarNoApp(); } else await telaEntrada('entrar', 'Conta criada. Enviamos um link de confirmação para o seu e-mail: clique nele e depois entre aqui.' + (NESTE_PC ? ' Abra o e-mail neste computador.' : ''));
         } else if (f.id === 'form-esqueci') {
           ev.preventDefault(); erroEntrada(''); botao.disabled = true;
           await q(sb.auth.resetPasswordForEmail(dados.email.trim(), { redirectTo: location.origin + location.pathname }));
-          await telaEntrada('entrar', 'Se existir uma conta com este e-mail, o link para criar uma senha nova chega em alguns minutos.');
+          await telaEntrada('entrar', 'Se existir uma conta com este e-mail, o link para criar uma senha nova chega em alguns minutos.' + (NESTE_PC ? ' Abra o e-mail neste computador: no celular o link do teste não abre.' : ''));
         } else if (f.id === 'form-nova-senha') {
           ev.preventDefault(); erroEntrada('');
           if ((dados.senha || '').length < 8) throw new Error('A senha precisa ter pelo menos 8 caracteres.');
@@ -686,10 +703,45 @@
     if (TESTE_LOCAL) {
       E.usuario = { id: 'teste', email: 'teste@local' };
       E.assinante = { nome: 'Teste local', acesso_ate: new Date(Date.now() + 86400000).toISOString() };
-      // ?base-local&pedido-teste: mostra um pedido fictício para conferir a tela do Pix (só em localhost).
-      if (new URLSearchParams(location.search).has('pedido-teste')) {
-        E.ajustes = { chave_pix: '123e4567-e12b-12d1-a456-426655440000', recebedor: 'Fulano de Tal', cidade: 'Brasilia', whatsapp: '31999990000' };
-        E.pedidos = [{ id: 'teste', codigo: 'SNTESTE00001', plano_nome: '30 dias', dias: 30, valor_centavos: 4990, status: 'aguardando_pagamento', criado_em: new Date().toISOString() }];
+      // Demonstração só neste computador, com dados de exemplo (nada vai ao Supabase):
+      //   ?base-local&pedido-teste  assinante com um pedido de Pix aberto
+      //   ?base-local&demo          assinante vendo os planos
+      //   ?base-local&demo=admin    tela de Administração
+      const busca = new URLSearchParams(location.search);
+      const agora = Date.now(), dia = 86400000, quando = (d) => new Date(agora + d * dia).toISOString();
+      E.ajustes = { chave_pix: '123e4567-e12b-12d1-a456-426655440000', recebedor: 'Fulano de Tal', cidade: 'Brasilia', whatsapp: '31999990000' };
+      E.planos = [
+        { id: '15-dias', nome: '15 dias', dias: 15, preco_centavos: 2990, ativo: true, ordem: 1 },
+        { id: '30-dias', nome: '30 dias', dias: 30, preco_centavos: 4990, ativo: true, ordem: 2 },
+        { id: 'anual', nome: 'Anual', dias: 365, preco_centavos: 39900, ativo: true, ordem: 3 },
+      ];
+      if (busca.has('pedido-teste')) {
+        E.pedidos = [{ id: 'teste', codigo: 'SNTESTE00001', plano_nome: '30 dias', dias: 30, valor_centavos: 4990, status: 'aguardando_pagamento', criado_em: quando(0) }];
+      }
+      if (busca.has('demo')) {
+        E.assinante = { nome: 'Assinante de exemplo', telefone: '(31) 90000-0000', acesso_ate: quando(9) };
+        E.pedidos = [{ id: 'd0', codigo: 'SN0A1B2C3D4E', plano_nome: '15 dias', dias: 15, valor_centavos: 2990, status: 'aprovado', criado_em: quando(-6), revisado_em: quando(-6), acesso_ate: quando(9) }];
+      }
+      if (busca.get('demo') === 'admin') {
+        E.admin = true;
+        E.assinante = { nome: 'Administração', acesso_ate: null };
+        const pessoa = (id, nome, email, tel, criado, ate) => ({ user_id: id, nome, email, telefone: tel, criado_em: quando(criado), acesso_ate: ate === null ? null : quando(ate) });
+        const pedido = (id, uid, plano, dias, valor, status, criado, extra = {}) => ({ id, codigo: 'SN' + id.toUpperCase().padEnd(10, '0'), user_id: uid, plano_nome: plano, dias, valor_centavos: valor, status, criado_em: quando(criado), ...extra });
+        ADM.demo = {
+          assinantes: [
+            pessoa('u1', 'Clube Exemplo A (exemplo)', 'contato@exemplo-a.com', '(31) 90000-0001', -1, null),
+            pessoa('u2', 'Agente Exemplo B (exemplo)', 'agente@exemplo-b.com', '(11) 90000-0002', -3, null),
+            pessoa('u3', 'Analista Exemplo C (exemplo)', 'analista@exemplo-c.com', '(21) 90000-0003', -40, 12),
+            pessoa('u4', 'Scout Exemplo D (exemplo)', 'scout@exemplo-d.com', '(51) 90000-0004', -70, -5),
+          ],
+          pedidos: [
+            pedido('a1', 'u1', '30 dias', 30, 4990, 'em_conferencia', -0.2, { enviado_em: quando(-0.1), identificador_pix: 'E00000000202612181200EXEMPLO' }),
+            pedido('a2', 'u2', 'Anual', 365, 39900, 'aguardando_pagamento', -0.05),
+            pedido('a3', 'u3', '30 dias', 30, 4990, 'aprovado', -18, { revisado_em: quando(-18) }),
+            pedido('a4', 'u4', '15 dias', 15, 2990, 'recusado', -25, { revisado_em: quando(-25), motivo: 'Pagamento não encontrado no extrato.' }),
+          ],
+          pubs: [{ publicado_em: quando(-1), totais: { atletas: 32339, jogos: 7255, competicoes: 43 }, tamanho: 8.0e6 }],
+        };
       }
       return entrarNoApp();
     }
