@@ -1,0 +1,705 @@
+'use strict';
+// Site dos assinantes do Scout Nemo (GitHub Pages + Supabase).
+// Conta por e-mail e senha; assinatura paga por Pix e liberada à mão pela administração;
+// a base de atletas só é baixada por quem está com o acesso em dia (regras no Supabase).
+/* global supabase, qrcode */
+(function () {
+  const CFG = window.SCOUT_CONFIG;
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const real = (centavos) => (Number(centavos || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const dataBR = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '—');
+  const dataHora = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—');
+  const num = (n) => Number(n || 0).toLocaleString('pt-BR');
+  const hojeLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const diasAte = (iso) => Math.ceil((new Date(iso) - new Date()) / 86400000);
+
+  const STATUS = {
+    aguardando_pagamento: ['Aguardando pagamento', 'responsavel'], em_conferencia: ['Em conferência', 'azul'],
+    aprovado: ['Aprovado', 'adulto'], recusado: ['Recusado', 'acompanhar'], cancelado: ['Cancelado', 'neutro'],
+  };
+  const selo = (status) => `<span class="selo ${STATUS[status]?.[1] || 'neutro'}">${STATUS[status]?.[0] || esc(status)}</span>`;
+
+  // Teste neste computador (localhost): abre uma base local sem conta, só para conferir as telas.
+  const TESTE_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('base-local');
+  const sb = window.supabase.createClient(CFG.supabaseUrl, CFG.chave, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } });
+
+  const E = { usuario: null, assinante: null, admin: false, planos: [], ajustes: null, pedidos: [], resumo: {}, baseAberta: false, publicacao: null, app: null };
+
+  async function q(promessa) {
+    const { data, error } = await promessa;
+    if (error) throw new Error(traduzirErro(error.message));
+    return data;
+  }
+
+  function traduzirErro(m) {
+    const t = String(m || '');
+    if (/Invalid login credentials/i.test(t)) return 'E-mail ou senha incorretos.';
+    if (/Email not confirmed/i.test(t)) return 'Confirme seu e-mail pelo link que enviamos antes de entrar.';
+    if (/User already registered/i.test(t)) return 'Já existe uma conta com este e-mail. Use "Entrar" ou "Esqueci a senha".';
+    if (/Password should be at least/i.test(t)) return 'A senha precisa ter pelo menos 8 caracteres.';
+    if (/rate limit|too many/i.test(t)) return 'Muitas tentativas seguidas. Espere alguns minutos e tente de novo.';
+    if (/Failed to fetch|NetworkError/i.test(t)) return 'Sem conexão com o servidor. Confira a internet e tente de novo.';
+    return t || 'Não foi possível concluir.';
+  }
+
+  // ---------------- Consultas em segundo plano (worker) ----------------
+
+  let worker = null;
+  let seq = 0;
+  const pendentes = new Map();
+  function chamarWorker(msg, transferir = []) {
+    if (!worker) {
+      worker = new Worker(`consultas-worker.js?v=${CFG.versao || ''}`);
+      worker.onmessage = (ev) => {
+        const p = pendentes.get(ev.data.id);
+        if (!p) return;
+        pendentes.delete(ev.data.id);
+        if (ev.data.ok) p.ok(ev.data.dados); else p.falha(new Error(ev.data.erro));
+      };
+      worker.onerror = (ev) => { for (const p of pendentes.values()) p.falha(new Error(ev.message || 'Falha ao consultar a base.')); pendentes.clear(); };
+    }
+    return new Promise((ok, falha) => {
+      const id = ++seq;
+      pendentes.set(id, { ok, falha });
+      worker.postMessage({ ...msg, id }, transferir);
+    });
+  }
+
+  // ---------------- Cópia da base guardada no navegador ----------------
+  // Evita baixar a base de novo a cada visita. É apagada ao sair da conta ou quando o acesso vence.
+
+  function abrirIdb() {
+    return new Promise((ok, falha) => {
+      const r = indexedDB.open('scout-nemo', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('base');
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => falha(r.error);
+    });
+  }
+  async function cacheLer(arquivo) {
+    try {
+      const db = await abrirIdb();
+      return await new Promise((ok) => {
+        const r = db.transaction('base').objectStore('base').get('atual');
+        r.onsuccess = () => ok(r.result && r.result.arquivo === arquivo ? r.result.buffer : null);
+        r.onerror = () => ok(null);
+      });
+    } catch { return null; }
+  }
+  async function cacheGravar(arquivo, buffer) {
+    try {
+      const db = await abrirIdb();
+      await new Promise((ok) => {
+        const t = db.transaction('base', 'readwrite');
+        t.objectStore('base').put({ arquivo, buffer }, 'atual');
+        t.oncomplete = ok; t.onerror = ok; t.onabort = ok;
+      });
+    } catch { /* sem espaço: baixa de novo na próxima visita */ }
+  }
+  async function cacheApagar() {
+    try {
+      const db = await abrirIdb();
+      await new Promise((ok) => {
+        const t = db.transaction('base', 'readwrite');
+        t.objectStore('base').clear();
+        t.oncomplete = ok; t.onerror = ok; t.onabort = ok;
+      });
+    } catch { /* nada guardado */ }
+  }
+
+  async function baixarComProgresso(url, aviso) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('Não foi possível baixar a base. Recarregue a página.');
+    const total = Number(r.headers.get('content-length')) || 0;
+    if (!r.body || !total) return new Uint8Array(await r.arrayBuffer());
+    const leitor = r.body.getReader();
+    const partes = [];
+    let recebido = 0;
+    for (;;) {
+      const { done, value } = await leitor.read();
+      if (done) break;
+      partes.push(value);
+      recebido += value.length;
+      aviso(`Baixando a base: ${Math.round((recebido / total) * 100)}% de ${(total / 1e6).toFixed(1).replace('.', ',')} MB`);
+    }
+    const tudo = new Uint8Array(recebido);
+    let pos = 0;
+    for (const p of partes) { tudo.set(p, pos); pos += p.length; }
+    return tudo;
+  }
+
+  async function descompactar(gz) {
+    const fluxo = new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return new Response(fluxo).arrayBuffer();
+  }
+
+  async function abrirBase(aviso) {
+    let arquivo;
+    let buffer;
+    if (TESTE_LOCAL) {
+      arquivo = 'base-local.db.gz';
+      aviso('Abrindo a base de teste…');
+      buffer = await descompactar(await baixarComProgresso('base-local.db.gz', aviso));
+    } else {
+      E.publicacao = await q(sb.from('publicacoes').select('*').order('publicado_em', { ascending: false }).limit(1).maybeSingle());
+      if (!E.publicacao) return false;
+      arquivo = E.publicacao.arquivo;
+      buffer = await cacheLer(arquivo);
+      if (!buffer) {
+        const assinada = await q(sb.storage.from('base').createSignedUrl(arquivo, 300));
+        const gz = await baixarComProgresso(assinada.signedUrl, aviso);
+        aviso('Abrindo a base…');
+        buffer = await descompactar(gz);
+        await cacheGravar(arquivo, buffer);
+      }
+    }
+    aviso('Preparando as consultas…');
+    await chamarWorker({ tipo: 'abrir', buffer }, [buffer]);
+    E.baseAberta = true;
+    return true;
+  }
+
+  // ---------------- Pix (BR Code estático com valor) ----------------
+
+  const semAcento = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 .-]/g, '').trim();
+  const campo = (id, valor) => `${id}${String(valor.length).padStart(2, '0')}${valor}`;
+
+  function crc16(texto) {
+    let crc = 0xffff;
+    for (const b of new TextEncoder().encode(texto)) {
+      crc ^= b << 8;
+      for (let i = 0; i < 8; i++) crc = crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+    }
+    return crc.toString(16).toUpperCase().padStart(4, '0');
+  }
+
+  function normalizarChave(k) {
+    const t = String(k || '').trim();
+    if (!t) return '';
+    if (t.includes('@')) return t.toLowerCase();
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t)) return t.toLowerCase();
+    if (t.startsWith('+')) return '+' + t.replace(/\D/g, '');
+    const d = t.replace(/\D/g, '');
+    return d.length === 11 || d.length === 14 ? d : t;
+  }
+
+  function codigoPix({ chave, recebedor, cidade, centavos, txid }) {
+    const conta = campo('00', 'br.gov.bcb.pix') + campo('01', normalizarChave(chave));
+    let p = campo('00', '01') + campo('26', conta) + campo('52', '0000') + campo('53', '986')
+      + campo('54', (centavos / 100).toFixed(2)) + campo('58', 'BR')
+      + campo('59', semAcento(recebedor).slice(0, 25) || 'Scout Nemo') + campo('60', semAcento(cidade).slice(0, 15) || 'Brasil')
+      + campo('62', campo('05', String(txid || '***').replace(/[^A-Za-z0-9]/g, '').slice(0, 25) || '***'));
+    p += '6304';
+    return p + crc16(p);
+  }
+
+  function qrSvg(texto) {
+    const qr = qrcode(0, 'M');
+    qr.addData(texto);
+    qr.make();
+    return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true, alt: 'QR Code do Pix' });
+  }
+
+  function linkWhatsApp(numero, texto) {
+    let d = String(numero || '').replace(/\D/g, '');
+    if (d.length === 10 || d.length === 11) d = '55' + d;
+    return d ? `https://wa.me/${d}?text=${encodeURIComponent(texto)}` : '';
+  }
+
+  // ---------------- Conta ----------------
+
+  async function carregarConta() {
+    const uid = E.usuario.id;
+    const [assinante, admin, planos, ajustes, pedidos] = await Promise.all([
+      q(sb.from('assinantes').select('*').eq('user_id', uid).maybeSingle()),
+      q(sb.from('admins').select('user_id').eq('user_id', uid).maybeSingle()),
+      q(sb.from('planos').select('*').order('ordem')),
+      q(sb.from('ajustes').select('*').eq('id', 1).maybeSingle()),
+      q(sb.from('pedidos').select('*').eq('user_id', uid).order('criado_em', { ascending: false }).limit(12)),
+    ]);
+    Object.assign(E, { assinante, admin: Boolean(admin), planos, ajustes, pedidos });
+  }
+
+  const temAcesso = () => E.admin || Boolean(E.assinante?.acesso_ate && new Date(E.assinante.acesso_ate) > new Date());
+  const eu = () => ({ nome: E.assinante?.nome || E.usuario?.email || '', papel: E.admin ? 'admin' : 'assinante', local: false });
+  const pedidoAberto = () => E.pedidos.find((p) => p.status === 'aguardando_pagamento' || p.status === 'em_conferencia');
+
+  async function carregarResumo() {
+    try { E.resumo = (await q(sb.rpc('resumo_publico'))) || {}; } catch { E.resumo = {}; }
+  }
+
+  // ---------------- Tela de entrada (sem conta aberta) ----------------
+
+  function marcaSvg(id) {
+    return `<svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3d7bf0"/><stop offset="1" stop-color="#1649a8"/></linearGradient></defs><rect width="48" height="48" rx="12" fill="url(#${id})"/><circle cx="24" cy="24" r="12.5" fill="none" stroke="#fff" stroke-width="2.6"/><circle cx="24" cy="24" r="3.2" fill="#fff"/><path d="M24 6.5v7M24 34.5v7M6.5 24h7M34.5 24h7" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/></svg>`;
+  }
+
+  function cartoesPlanos(planos, botao) {
+    const ativos = planos.filter((p) => p.ativo && p.preco_centavos > 0);
+    if (!ativos.length) return '<p class="sub">As assinaturas abrem em breve.</p>';
+    return `<div class="planos">${ativos.map((p) => `<div class="plano">
+      <span class="plano-nome">${esc(p.nome)}</span><b class="plano-preco">${real(p.preco_centavos)}</b>
+      <small>${p.dias} dias de acesso${p.dias >= 28 ? ` · ${real(Math.round(p.preco_centavos / (p.dias / 30)))} por mês` : ''}</small>
+      ${botao ? botao(p) : ''}</div>`).join('')}</div>`;
+  }
+
+  async function telaEntrada(modo = 'entrar', aviso = '') {
+    document.body.classList.add('na-entrada');
+    $('.app').hidden = true;
+    const el = $('#entrada');
+    el.hidden = false;
+    let planos = [];
+    try { planos = await q(sb.from('planos').select('*').order('ordem')); } catch { /* sem conexão */ }
+    await carregarResumo();
+    const r = E.resumo;
+    const formularios = {
+      entrar: `<form id="form-entrar" class="form-entrada" novalidate>
+        <label>E-mail<input name="email" type="email" autocomplete="email" required></label>
+        <label>Senha<input name="senha" type="password" autocomplete="current-password" required></label>
+        <button class="btn prim largo">Entrar</button>
+        <button type="button" class="link" data-modo="esqueci">Esqueci a senha</button></form>`,
+      criar: `<form id="form-criar" class="form-entrada" novalidate>
+        <label>Nome<input name="nome" autocomplete="name" maxlength="80" required></label>
+        <label>WhatsApp (com DDD)<input name="telefone" type="tel" autocomplete="tel" placeholder="(31) 99999-0000" required></label>
+        <label>E-mail<input name="email" type="email" autocomplete="email" required></label>
+        <label>Senha (mínimo 8 caracteres)<input name="senha" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label class="check"><input name="aceite" type="checkbox" required> Uso os dados só para análise esportiva e não repasso a base a terceiros.</label>
+        <button class="btn prim largo">Criar conta</button></form>`,
+      esqueci: `<form id="form-esqueci" class="form-entrada" novalidate>
+        <p class="sub">Informe o e-mail da conta. Enviamos um link para você criar uma senha nova.</p>
+        <label>E-mail<input name="email" type="email" autocomplete="email" required></label>
+        <button class="btn prim largo">Enviar link</button>
+        <button type="button" class="link" data-modo="entrar">Voltar</button></form>`,
+      'nova-senha': `<form id="form-nova-senha" class="form-entrada" novalidate>
+        <p class="sub">Escolha a sua nova senha.</p>
+        <label>Nova senha (mínimo 8 caracteres)<input name="senha" type="password" autocomplete="new-password" minlength="8" required></label>
+        <button class="btn prim largo">Salvar senha</button></form>`,
+    };
+    el.innerHTML = `<div class="entrada-grade">
+      <section class="entrada-texto">
+        <div class="marca">${marcaSvg('entrada-grad')}<div><b>Scout <span>Nemo</span></b><small>Scouting de atletas</small></div></div>
+        <h1>Encontre atletas pelos minutos que eles jogam.</h1>
+        <p>Minutagem jogo a jogo, destaques de cada competição, revelações e clubes indicados, a partir das súmulas oficiais da CBF e das federações estaduais.</p>
+        ${r.atletas ? `<div class="entrada-numeros"><div><b>${num(r.atletas)}</b><span>atletas</span></div><div><b>${num(r.jogos)}</b><span>jogos com escalação</span></div><div><b>${num(r.competicoes)}</b><span>competições</span></div></div>
+          <p class="entrada-atualizada">Base atualizada em ${dataBR(r.publicado_em)}.</p>` : ''}
+        <h2>Planos</h2>${cartoesPlanos(planos)}
+        <p class="entrada-nota">Pagamento por Pix. O acesso é liberado depois que o pagamento é conferido.</p>
+      </section>
+      <section class="entrada-cartao cartao">
+        ${modo === 'entrar' || modo === 'criar' ? `<div class="abas"><button type="button" class="${modo === 'entrar' ? 'ativa' : ''}" data-modo="entrar">Entrar</button><button type="button" class="${modo === 'criar' ? 'ativa' : ''}" data-modo="criar">Criar conta</button></div>` : `<h2>${modo === 'esqueci' ? 'Esqueci a senha' : 'Nova senha'}</h2>`}
+        <p class="aviso-entrada" ${aviso ? '' : 'hidden'}>${esc(aviso)}</p>
+        <p class="erro" id="erro-entrada" hidden></p>
+        ${formularios[modo]}
+      </section></div>`;
+  }
+
+  function erroEntrada(texto) {
+    const el = $('#erro-entrada');
+    if (!el) return;
+    el.textContent = texto;
+    el.hidden = !texto;
+  }
+
+  // ---------------- Dentro do app ----------------
+
+  function mostrarApp() {
+    document.body.classList.remove('na-entrada');
+    $('#entrada').hidden = true;
+    $('.app').hidden = false;
+  }
+
+  function carregando(texto) {
+    $('#conteudo').innerHTML = `<div class="cartao vazio carregando-base"><span class="giro" aria-hidden="true"></span><b>${esc(texto)}</b></div>`;
+  }
+
+  // Sem a base aberta (sem acesso, ou base ainda não publicada) o menu mostra só a conta.
+  function ajustarMenu() {
+    document.body.classList.toggle('sem-base', !E.baseAberta);
+    $$('[data-so-admin]').forEach((b) => { b.hidden = !E.admin; });
+  }
+
+  async function entrarNoApp() {
+    mostrarApp();
+    carregando('Abrindo sua conta…');
+    if (!TESTE_LOCAL) await carregarConta();
+    const S = E.app.S;
+    if (temAcesso()) {
+      let aberta = false;
+      try { aberta = await abrirBase(carregando); } catch (e) { E.erroBase = e.message; }
+      S.view = aberta ? 'buscar' : 'assinatura';
+      if (!aberta && !E.erroBase) E.erroBase = 'A base ainda não foi publicada. Assim que for, ela aparece aqui.';
+    } else {
+      await cacheApagar();
+      S.view = 'assinatura';
+    }
+    if (!E.baseAberta) await carregarResumo();
+    ajustarMenu();
+    await E.app.iniciarApp();
+    vigiar();
+  }
+
+  // Acesso que vence com o site aberto, ou pedido aprovado enquanto a pessoa espera.
+  let relogio = null;
+  function vigiar() {
+    clearInterval(relogio);
+    if (TESTE_LOCAL) return;
+    relogio = setInterval(async () => {
+      try {
+        const antes = temAcesso();
+        const foto = JSON.stringify([E.assinante, E.pedidos]);
+        await carregarConta();
+        if (antes !== temAcesso()) {
+          if (!temAcesso()) await cacheApagar();
+          location.reload();
+        } else if (E.app.S.view === 'assinatura' && foto !== JSON.stringify([E.assinante, E.pedidos])) telaAssinatura();
+      } catch { /* sem conexão agora: tenta de novo depois */ }
+    }, 60000);
+  }
+
+  // ---------------- Minha assinatura ----------------
+
+  function blocoPedido(p) {
+    const aj = E.ajustes || {};
+    const email = E.usuario?.email || '';
+    const mensagem = `Olá! Fiz o Pix da assinatura do Scout Nemo.\nPedido: ${p.codigo}\nPlano: ${p.plano_nome} (${real(p.valor_centavos)})\nConta: ${email}\nSegue o comprovante.`;
+    const whats = linkWhatsApp(aj.whatsapp, mensagem);
+    if (p.status === 'em_conferencia') {
+      return `<section class="cartao pedido-aberto"><div class="topo-pedido"><div><p class="olho">Pedido ${esc(p.codigo)}</p><h2>${esc(p.plano_nome)} · ${real(p.valor_centavos)}</h2></div>${selo(p.status)}</div>
+        <p>Recebemos o seu aviso de pagamento em ${dataHora(p.enviado_em)}. Assim que o Pix for conferido, o acesso é liberado e esta página se atualiza sozinha.</p>
+        ${whats ? `<p class="sub">Ainda não mandou o comprovante? <a href="${esc(whats)}" target="_blank" rel="noopener">Enviar pelo WhatsApp</a>.</p>` : ''}</section>`;
+    }
+    const pronto = aj.chave_pix && aj.recebedor && aj.cidade;
+    const codigo = pronto ? codigoPix({ chave: aj.chave_pix, recebedor: aj.recebedor, cidade: aj.cidade, centavos: p.valor_centavos, txid: p.codigo }) : '';
+    return `<section class="cartao pedido-aberto"><div class="topo-pedido"><div><p class="olho">Pedido ${esc(p.codigo)}</p><h2>${esc(p.plano_nome)} · ${real(p.valor_centavos)}</h2></div>${selo(p.status)}</div>
+      ${pronto ? `<div class="pix">
+        <div class="pix-qr">${qrSvg(codigo)}</div>
+        <ol class="pix-passos">
+          <li><b>Pague ${real(p.valor_centavos)} por Pix.</b> Leia o QR Code no app do banco ou use o Pix copia e cola:
+            <div class="copia-cola"><input readonly value="${esc(codigo)}" aria-label="Pix copia e cola"><button type="button" class="btn" data-copiar-pix="${esc(codigo)}">Copiar</button></div>
+            <small>Recebedor: ${esc(aj.recebedor)} · chave ${esc(aj.chave_pix)}</small></li>
+          <li><b>Envie o comprovante${whats ? ' pelo WhatsApp' : ''}.</b>
+            ${whats ? `<a class="btn prim" href="${esc(whats)}" target="_blank" rel="noopener" data-ja-paguei="${p.id}">Enviar comprovante pelo WhatsApp</a>` : ''}
+            <details class="ja-enviei"><summary>Já mandei o comprovante por outro meio</summary>
+              <form id="form-ja-paguei" data-pedido="${p.id}" class="linha-form">
+                <label>Identificador do Pix (opcional)<input name="identificador" placeholder="E0000000020261218..." maxlength="64"></label>
+                <button class="btn">Avisar que paguei</button></form></details></li>
+          <li><b>Aguarde a conferência.</b> O acesso de ${p.dias} dias é liberado assim que o pagamento for confirmado.</li>
+        </ol></div>`
+        : '<p class="sub">Os dados do Pix ainda não foram configurados. Tente de novo mais tarde.</p>'}
+      <div class="linha-botoes"><button type="button" class="btn perigo" data-cancelar-pedido="${p.id}">Cancelar pedido</button></div></section>`;
+  }
+
+  function telaAssinatura() {
+    const a = E.assinante || {};
+    const ok = temAcesso();
+    const aberto = pedidoAberto();
+    const resto = a.acesso_ate ? diasAte(a.acesso_ate) : null;
+    const situacao = E.admin ? ['adulto', 'Administração', 'Você tem acesso a tudo, sem prazo.']
+      : ok ? ['adulto', `Acesso liberado até ${dataHora(a.acesso_ate)}`, `${resto} ${resto === 1 ? 'dia restante' : 'dias restantes'}. Você pode renovar a qualquer momento: o tempo novo soma ao que falta.`]
+      : a.acesso_ate ? ['acompanhar', 'Seu acesso venceu', `Venceu em ${dataHora(a.acesso_ate)}. Escolha um plano para voltar.`]
+      : ['neutra', 'Sem assinatura ativa', 'Escolha um plano abaixo para liberar a base de atletas.'];
+    $('#conteudo').innerHTML = `
+      <div class="topo"><div><p class="olho">Sua conta</p><h1>Minha assinatura</h1>
+        <p class="sub">${esc(E.usuario?.email || '')}</p></div></div>
+      ${E.erroBase && ok ? `<div class="faixa neutra"><b>Base indisponível</b>${esc(E.erroBase)}</div>` : ''}
+      <div class="faixa ${situacao[0]}"><b>${situacao[1]}</b>${situacao[2]}</div>
+      ${aberto ? blocoPedido(aberto) : E.admin ? '' : `<section class="cartao"><h2>${ok ? 'Renovar' : 'Planos'}</h2>
+        ${cartoesPlanos(E.planos, (p) => `<button type="button" class="btn prim" data-assinar="${esc(p.id)}">Assinar</button>`)}</section>`}
+      <section class="grade-2">
+        <form class="cartao" id="form-perfil"><h2>Seus dados</h2>
+          <div class="campos"><label>Nome<input name="nome" maxlength="80" value="${esc(a.nome || '')}"></label>
+          <label>WhatsApp<input name="telefone" type="tel" value="${esc(a.telefone || '')}"></label></div>
+          <div class="linha-botoes"><button class="btn">Salvar</button><button type="button" class="btn" data-sair>Sair da conta</button></div></form>
+        <div class="cartao"><h2>Histórico de pedidos</h2>${E.pedidos.length ? `<div class="tabela-caixa sem-borda"><table class="mini">
+          <thead><tr><th>Data</th><th>Plano</th><th class="dir">Valor</th><th>Situação</th></tr></thead>
+          <tbody>${E.pedidos.map((p) => `<tr><td>${dataBR(p.criado_em)}<small>${esc(p.codigo)}</small></td><td>${esc(p.plano_nome)}</td><td class="dir">${real(p.valor_centavos)}</td>
+            <td>${selo(p.status)}${p.status === 'aprovado' && p.acesso_ate ? `<small>acesso até ${dataBR(p.acesso_ate)}</small>` : ''}${p.motivo ? `<small>${esc(p.motivo)}</small>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+          : '<p class="sub">Nenhum pedido ainda.</p>'}</div>
+      </section>`;
+  }
+
+  // ---------------- Administração ----------------
+
+  const ADM = { pedidos: [], assinantes: [] };
+
+  async function telaAdmin() {
+    if (!E.admin) { E.app.S.view = 'assinatura'; return telaAssinatura(); }
+    carregando('Carregando pedidos e assinantes…');
+    try {
+      const [pedidos, assinantes, planos, ajustes, pubs] = await Promise.all([
+        q(sb.from('pedidos').select('*').order('criado_em', { ascending: false }).limit(300)),
+        q(sb.from('assinantes').select('*').order('criado_em', { ascending: false })),
+        q(sb.from('planos').select('*').order('ordem')),
+        q(sb.from('ajustes').select('*').eq('id', 1).maybeSingle()),
+        q(sb.from('publicacoes').select('*').order('publicado_em', { ascending: false }).limit(5)),
+      ]);
+      Object.assign(ADM, { pedidos, assinantes, pubs });
+      E.planos = planos; E.ajustes = ajustes;
+    } catch (e) {
+      $('#conteudo').innerHTML = `<div class="cartao vazio">${esc(e.message)}</div>`;
+      return;
+    }
+    if (E.app.S.view !== 'admin') return;
+    const porId = new Map(ADM.assinantes.map((a) => [a.user_id, a]));
+    const quem = (uid) => { const a = porId.get(uid) || {}; return `<b>${esc(a.nome || a.email || 'Conta removida')}</b><small>${esc(a.email || '')}${a.telefone ? ' · ' + esc(a.telefone) : ''}</small>`; };
+    const abertos = ADM.pedidos.filter((p) => p.status === 'em_conferencia' || p.status === 'aguardando_pagamento')
+      .sort((x, y) => (x.status === 'em_conferencia' ? 0 : 1) - (y.status === 'em_conferencia' ? 0 : 1) || x.criado_em.localeCompare(y.criado_em));
+    const decididos = ADM.pedidos.filter((p) => !abertos.includes(p)).slice(0, 30);
+    const agora = new Date();
+    const ativos = ADM.assinantes.filter((a) => a.acesso_ate && new Date(a.acesso_ate) > agora).length;
+    const aj = E.ajustes || {};
+    const pub = ADM.pubs[0];
+    $('#conteudo').innerHTML = `
+      <div class="topo"><div><p class="olho">Administração</p><h1>Assinantes e pagamentos</h1>
+        <p class="sub">Confira o Pix no extrato do banco antes de aprovar. Aprovar soma os dias do plano ao acesso que a pessoa ainda tem.</p></div></div>
+      <section class="grade-4">
+        <div class="cartao"><div class="meta-rot">Para conferir</div><div class="meta-num">${abertos.filter((p) => p.status === 'em_conferencia').length}</div></div>
+        <div class="cartao"><div class="meta-rot">Aguardando Pix</div><div class="meta-num">${abertos.filter((p) => p.status === 'aguardando_pagamento').length}</div></div>
+        <div class="cartao"><div class="meta-rot">Assinantes em dia</div><div class="meta-num">${ativos}</div></div>
+        <div class="cartao"><div class="meta-rot">Contas criadas</div><div class="meta-num">${ADM.assinantes.length}</div></div>
+      </section>
+      <section class="cartao"><h2>Pedidos em aberto</h2>${abertos.length ? `<div class="tabela-caixa sem-borda"><table class="mini">
+        <thead><tr><th>Pessoa</th><th>Pedido</th><th class="dir">Valor</th><th>Situação</th><th class="dir">Decisão</th></tr></thead>
+        <tbody>${abertos.map((p) => `<tr><td>${quem(p.user_id)}</td><td>${esc(p.plano_nome)}<small>${esc(p.codigo)} · ${dataHora(p.criado_em)}</small>${p.identificador_pix ? `<small>Pix: ${esc(p.identificador_pix)}</small>` : ''}</td>
+          <td class="dir">${real(p.valor_centavos)}</td><td>${selo(p.status)}${p.enviado_em ? `<small>avisou em ${dataHora(p.enviado_em)}</small>` : ''}</td>
+          <td class="dir"><div class="linha-botoes fim"><button type="button" class="btn prim" data-aprovar="${p.id}">Aprovar ${p.dias} dias</button><button type="button" class="btn perigo" data-recusar="${p.id}">Recusar</button></div></td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="sub">Nenhum pedido esperando.</p>'}</section>
+      <section class="cartao"><h2>Assinantes</h2>${ADM.assinantes.length ? `<div class="tabela-caixa sem-borda"><table class="mini">
+        <thead><tr><th>Pessoa</th><th>Conta criada</th><th>Acesso até</th><th class="dir">Ajustar prazo</th></tr></thead>
+        <tbody>${ADM.assinantes.map((a) => {
+          const em = a.acesso_ate && new Date(a.acesso_ate) > agora;
+          return `<tr><td>${quem(a.user_id)}</td><td>${dataBR(a.criado_em)}</td>
+            <td>${a.acesso_ate ? `${em ? '<span class="selo adulto">Em dia</span>' : '<span class="selo neutro">Vencido</span>'}<small>${dataHora(a.acesso_ate)}</small>` : '<span class="selo neutro">Sem acesso</span>'}</td>
+            <td class="dir"><form class="linha-form fim" data-prazo="${a.user_id}"><input type="date" name="ate" value="${a.acesso_ate ? a.acesso_ate.slice(0, 10) : ''}" aria-label="Acesso até"><button class="btn">Salvar</button>${em ? `<button type="button" class="btn perigo" data-bloquear="${a.user_id}">Bloquear</button>` : ''}</form></td></tr>`;
+        }).join('')}</tbody></table></div>` : '<p class="sub">Nenhuma conta criada ainda.</p>'}</section>
+      <section class="grade-2">
+        <form class="cartao" id="form-planos"><h2>Planos e preços</h2>
+          <p class="sub">Só aparecem para venda os planos marcados como ativos e com preço.</p>
+          ${E.planos.map((p) => `<div class="linha-plano" data-plano="${esc(p.id)}">
+            <label>Nome<input name="nome" value="${esc(p.nome)}" maxlength="40"></label>
+            <label>Dias<input value="${p.dias}" disabled></label>
+            <label>Preço (R$)<input name="preco" inputmode="decimal" value="${p.preco_centavos ? (p.preco_centavos / 100).toFixed(2).replace('.', ',') : ''}" placeholder="0,00"></label>
+            <label class="check"><input type="checkbox" name="ativo" ${p.ativo ? 'checked' : ''}> À venda</label></div>`).join('')}
+          <div class="linha-botoes"><button class="btn prim">Salvar planos</button></div></form>
+        <form class="cartao" id="form-pix"><h2>Dados do Pix e do WhatsApp</h2>
+          <div class="campos">
+            <label>Chave Pix<input name="chave_pix" value="${esc(aj.chave_pix || '')}" placeholder="CPF, CNPJ, e-mail, +55 celular ou chave aleatória"></label>
+            <label>Nome do recebedor (como no banco)<input name="recebedor" value="${esc(aj.recebedor || '')}" maxlength="25"></label>
+            <label>Cidade do recebedor<input name="cidade" value="${esc(aj.cidade || '')}" maxlength="15"></label>
+            <label>WhatsApp para comprovantes (com DDD)<input name="whatsapp" type="tel" value="${esc(aj.whatsapp || '')}"></label>
+          </div>
+          <p class="sub">Chave de celular: escreva com +55 e DDD (ex.: +5531999990000). O QR Code do Pix é gerado com o valor de cada plano e o código do pedido.</p>
+          <div class="linha-botoes"><button class="btn prim">Salvar</button></div></form>
+      </section>
+      <section class="cartao"><h2>Base publicada</h2>${pub ? `<p>Última publicação em <b>${dataHora(pub.publicado_em)}</b>: ${num(pub.totais.atletas)} atletas, ${num(pub.totais.jogos)} jogos e ${num(pub.totais.competicoes)} competições (${(pub.tamanho / 1e6).toFixed(1).replace('.', ',')} MB para baixar).</p>`
+        : '<p class="sub">Nenhuma publicação ainda.</p>'}
+        <p class="sub">Para publicar dados novos, use o botão "Publicar no site" na Base de dados do Scout Nemo, no computador.</p></section>
+      <section class="cartao"><h2>Pedidos decididos</h2>${decididos.length ? `<div class="tabela-caixa sem-borda"><table class="mini">
+        <thead><tr><th>Pessoa</th><th>Pedido</th><th class="dir">Valor</th><th>Situação</th></tr></thead>
+        <tbody>${decididos.map((p) => `<tr><td>${quem(p.user_id)}</td><td>${esc(p.plano_nome)}<small>${esc(p.codigo)} · ${dataHora(p.criado_em)}</small></td><td class="dir">${real(p.valor_centavos)}</td>
+          <td>${selo(p.status)}<small>${p.revisado_em ? dataHora(p.revisado_em) : ''}${p.motivo ? ' · ' + esc(p.motivo) : ''}</small></td></tr>`).join('')}</tbody></table></div>` : '<p class="sub">Nenhum ainda.</p>'}</section>`;
+  }
+
+  // ---------------- Eventos ----------------
+
+  function configurarEventos() {
+    document.addEventListener('click', async (ev) => {
+      const t = ev.target;
+      try {
+        const modo = t.closest('[data-modo]');
+        if (modo) { await telaEntrada(modo.dataset.modo); return; }
+        const copiar = t.closest('[data-copiar-pix]');
+        if (copiar) {
+          await navigator.clipboard.writeText(copiar.dataset.copiarPix).catch(() => {
+            const campoPix = copiar.previousElementSibling; campoPix.select(); document.execCommand('copy');
+          });
+          E.app.avisar('Código Pix copiado.');
+          return;
+        }
+        const paguei = t.closest('[data-ja-paguei]');
+        if (paguei) {
+          // O link do WhatsApp abre normalmente; o pedido vai para a conferência ao mesmo tempo.
+          q(sb.rpc('informar_pagamento', { p_pedido: paguei.dataset.jaPaguei, p_identificador: null }))
+            .then(async () => { await carregarConta(); if (E.app.S.view === 'assinatura') telaAssinatura(); })
+            .catch((e) => E.app.avisar(e.message));
+          return;
+        }
+        const assinar = t.closest('[data-assinar]');
+        if (assinar) {
+          assinar.disabled = true;
+          await q(sb.rpc('criar_pedido', { p_plano: assinar.dataset.assinar }));
+          await carregarConta();
+          telaAssinatura();
+          $('.pedido-aberto')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        const cancelar = t.closest('[data-cancelar-pedido]');
+        if (cancelar) {
+          if (!confirm('Cancelar este pedido? Se você já pagou, não cancele: mande o comprovante.')) return;
+          await q(sb.rpc('cancelar_pedido', { p_pedido: cancelar.dataset.cancelarPedido }));
+          await carregarConta();
+          telaAssinatura();
+          return;
+        }
+        const aprovar = t.closest('[data-aprovar]');
+        if (aprovar) {
+          const p = ADM.pedidos.find((x) => x.id === aprovar.dataset.aprovar);
+          const a = ADM.assinantes.find((x) => x.user_id === p.user_id) || {};
+          if (!confirm(`Aprovar o pedido ${p.codigo}?\n\n${a.nome || a.email}: ${p.plano_nome}, ${real(p.valor_centavos)}.\nO acesso ganha ${p.dias} dias.\n\nConfirme antes que o Pix entrou na sua conta.`)) return;
+          aprovar.disabled = true;
+          const r = await q(sb.rpc('aprovar_pedido', { p_pedido: p.id }));
+          E.app.avisar(`Aprovado. Acesso até ${dataBR(r.acesso_ate)}.`);
+          await telaAdmin();
+          return;
+        }
+        const recusar = t.closest('[data-recusar]');
+        if (recusar) {
+          const motivo = prompt('Motivo da recusa (a pessoa vê este texto):', 'Pagamento não encontrado no extrato.');
+          if (motivo === null) return;
+          await q(sb.rpc('recusar_pedido', { p_pedido: recusar.dataset.recusar, p_motivo: motivo }));
+          E.app.avisar('Pedido recusado.');
+          await telaAdmin();
+          return;
+        }
+        const bloquear = t.closest('[data-bloquear]');
+        if (bloquear) {
+          if (!confirm('Bloquear o acesso desta pessoa agora? O prazo restante é perdido.')) return;
+          await q(sb.rpc('definir_acesso', { p_usuario: bloquear.dataset.bloquear, p_ate: new Date(Date.now() - 60000).toISOString() }));
+          E.app.avisar('Acesso bloqueado.');
+          await telaAdmin();
+        }
+      } catch (e) {
+        if (E.app) E.app.avisar(e.message); else erroEntrada(e.message);
+        $$('[data-assinar], [data-aprovar]').forEach((b) => { b.disabled = false; });
+      }
+    });
+
+    document.addEventListener('submit', async (ev) => {
+      const f = ev.target;
+      const botao = f.querySelector('button:not([type="button"])');
+      const dados = Object.fromEntries(new FormData(f).entries());
+      try {
+        if (f.id === 'form-entrar') {
+          ev.preventDefault(); erroEntrada(''); botao.disabled = true;
+          const r = await q(sb.auth.signInWithPassword({ email: dados.email.trim(), password: dados.senha }));
+          E.usuario = r.user;
+          await entrarNoApp();
+        } else if (f.id === 'form-criar') {
+          ev.preventDefault(); erroEntrada('');
+          if (!dados.nome.trim() || !dados.email.trim()) throw new Error('Preencha nome e e-mail.');
+          if (String(dados.telefone).replace(/\D/g, '').length < 10) throw new Error('Informe o WhatsApp com DDD.');
+          if ((dados.senha || '').length < 8) throw new Error('A senha precisa ter pelo menos 8 caracteres.');
+          if (!dados.aceite) throw new Error('Confirme que vai usar os dados só para análise esportiva.');
+          botao.disabled = true;
+          const r = await q(sb.auth.signUp({
+            email: dados.email.trim(), password: dados.senha,
+            options: { data: { nome: dados.nome.trim(), telefone: dados.telefone }, emailRedirectTo: location.origin + location.pathname },
+          }));
+          if (r.session) { E.usuario = r.user; await entrarNoApp(); } else await telaEntrada('entrar', 'Conta criada. Enviamos um link de confirmação para o seu e-mail: clique nele e depois entre aqui.');
+        } else if (f.id === 'form-esqueci') {
+          ev.preventDefault(); erroEntrada(''); botao.disabled = true;
+          await q(sb.auth.resetPasswordForEmail(dados.email.trim(), { redirectTo: location.origin + location.pathname }));
+          await telaEntrada('entrar', 'Se existir uma conta com este e-mail, o link para criar uma senha nova chega em alguns minutos.');
+        } else if (f.id === 'form-nova-senha') {
+          ev.preventDefault(); erroEntrada('');
+          if ((dados.senha || '').length < 8) throw new Error('A senha precisa ter pelo menos 8 caracteres.');
+          botao.disabled = true;
+          const r = await q(sb.auth.updateUser({ password: dados.senha }));
+          E.usuario = r.user;
+          await entrarNoApp();
+        } else if (f.id === 'form-perfil') {
+          ev.preventDefault();
+          E.assinante = await q(sb.rpc('atualizar_perfil', { p_nome: dados.nome, p_telefone: dados.telefone }));
+          E.app.avisar('Dados salvos.');
+        } else if (f.id === 'form-ja-paguei') {
+          ev.preventDefault(); botao.disabled = true;
+          await q(sb.rpc('informar_pagamento', { p_pedido: f.dataset.pedido, p_identificador: dados.identificador || null }));
+          await carregarConta();
+          telaAssinatura();
+          E.app.avisar('Aviso enviado. Agora é só aguardar a conferência.');
+        } else if (f.dataset.prazo) {
+          ev.preventDefault();
+          if (!dados.ate) throw new Error('Escolha a data.');
+          await q(sb.rpc('definir_acesso', { p_usuario: f.dataset.prazo, p_ate: new Date(`${dados.ate}T23:59:59`).toISOString() }));
+          E.app.avisar('Prazo salvo.');
+          await telaAdmin();
+        } else if (f.id === 'form-planos') {
+          ev.preventDefault(); botao.disabled = true;
+          for (const linha of $$('[data-plano]', f)) {
+            const preco = Math.round(Number(String($('[name="preco"]', linha).value || '0').replace(/\./g, '').replace(',', '.')) * 100);
+            if (!Number.isFinite(preco) || preco < 0) throw new Error('Preço inválido. Use, por exemplo, 49,90.');
+            const ativo = $('[name="ativo"]', linha).checked;
+            if (ativo && !preco) throw new Error('Um plano à venda precisa de preço.');
+            await q(sb.from('planos').update({ nome: $('[name="nome"]', linha).value.trim() || linha.dataset.plano, preco_centavos: preco, ativo }).eq('id', linha.dataset.plano));
+          }
+          E.app.avisar('Planos salvos.');
+          await telaAdmin();
+        } else if (f.id === 'form-pix') {
+          ev.preventDefault(); botao.disabled = true;
+          await q(sb.from('ajustes').update({
+            chave_pix: dados.chave_pix.trim(), recebedor: dados.recebedor.trim(), cidade: dados.cidade.trim(),
+            whatsapp: dados.whatsapp.trim(), atualizado_em: new Date().toISOString(),
+          }).eq('id', 1));
+          E.app.avisar('Dados do Pix salvos.');
+          await telaAdmin();
+        }
+      } catch (e) {
+        if (botao) botao.disabled = false;
+        if ($('#erro-entrada') && !$('#entrada').hidden) erroEntrada(e.message); else E.app?.avisar(e.message);
+      }
+    }, true);
+  }
+
+  // ---------------- Ligação com o app (public/app.js) ----------------
+
+  window.SITE = {
+    telas: { assinatura: telaAssinatura, admin: telaAdmin },
+    async api(metodo, url) {
+      if (!E.baseAberta) {
+        if (url === '/api/estado') {
+          const r = E.resumo || {};
+          return { hoje: hojeLocal(), config: {}, catalogo: [], comps: [], ufs: [], eu: eu(),
+            totais: { atletas: r.atletas || 0, jogos: r.jogos || 0, clubes: r.clubes || 0 },
+            coleta: { rodando: false, fila: [], mensagens: [] } };
+        }
+        throw new Error('A base abre para assinantes com acesso em dia.');
+      }
+      const dados = await chamarWorker({ metodo, url });
+      if (url === '/api/estado') dados.eu = eu();
+      return dados;
+    },
+    async sair() {
+      await cacheApagar();
+      if (!TESTE_LOCAL) await sb.auth.signOut();
+      location.reload();
+    },
+    conectarApp(app) {
+      E.app = app;
+      iniciar().catch((e) => { $('#conteudo').innerHTML = `<div class="cartao vazio">${esc(traduzirErro(e.message))}</div>`; });
+    },
+  };
+
+  async function iniciar() {
+    configurarEventos();
+    if (TESTE_LOCAL) {
+      E.usuario = { id: 'teste', email: 'teste@local' };
+      E.assinante = { nome: 'Teste local', acesso_ate: new Date(Date.now() + 86400000).toISOString() };
+      // ?base-local&pedido-teste: mostra um pedido fictício para conferir a tela do Pix (só em localhost).
+      if (new URLSearchParams(location.search).has('pedido-teste')) {
+        E.ajustes = { chave_pix: '123e4567-e12b-12d1-a456-426655440000', recebedor: 'Fulano de Tal', cidade: 'Brasilia', whatsapp: '31999990000' };
+        E.pedidos = [{ id: 'teste', codigo: 'SNTESTE00001', plano_nome: '30 dias', dias: 30, valor_centavos: 4990, status: 'aguardando_pagamento', criado_em: new Date().toISOString() }];
+      }
+      return entrarNoApp();
+    }
+    sb.auth.onAuthStateChange((evento) => {
+      if (evento === 'PASSWORD_RECOVERY') setTimeout(() => telaEntrada('nova-senha'), 0);
+    });
+    const { data } = await sb.auth.getSession();
+    if (location.hash.includes('type=recovery')) return telaEntrada('nova-senha');
+    if (!data.session) return telaEntrada();
+    E.usuario = data.session.user;
+    return entrarNoApp();
+  }
+})();
