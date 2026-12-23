@@ -586,7 +586,7 @@ const NOMES_FONTE = { cbf: 'CBF', fmf: 'Federação Mineira', fpf: 'Federação 
 const REGIOES_COMP = [['', 'Nacionais (CBF)'], ['MG', 'Minas Gerais'], ['SP', 'São Paulo'], ['ES', 'Espírito Santo'], ['BA', 'Bahia'], ['RS', 'Rio Grande do Sul'], ['SC', 'Santa Catarina'], ['PR', 'Paraná'], ['PA', 'Pará']];
 const nomeRegiao = (uf) => (REGIOES_COMP.find(([u]) => u === (uf || '')) || [uf, uf])[1];
 const ordemRegiao = (uf) => { const i = REGIOES_COMP.findIndex(([u]) => u === (uf || '')); return i < 0 ? 99 : i; };
-const COMP_FILTROS_VAZIOS = { clube: '', idadeMax: '', faixa: '', minMin: '' };
+const COMP_FILTROS_VAZIOS = { clube: '', idadeMax: '', faixa: '', minMin: '', uf: '', nomeClube: '' };
 Object.assign(S, { generoComps: '', ufComps: '*', compId: null, comp: null, compAba: 'destaques', compFiltros: { ...COMP_FILTROS_VAZIOS } });
 
 async function renderCompeticoes() {
@@ -616,7 +616,10 @@ async function renderCompeticoes() {
   const regioes = REGIOES_COMP.filter(([uf]) => visiveis.some((c) => (c.uf || '') === uf));
   if (S.ufComps !== '*' && !regioes.some(([uf]) => uf === S.ufComps)) S.ufComps = '*';
   const filtroUf = regioes.length > 1 ? `<div class="chips chips-uf">${[['*', 'Todos']].concat(regioes.map(([uf, n]) => [uf, uf ? uf : 'Nacionais'])).map(([v, n]) => `<button type="button" class="${S.ufComps === v ? 'ativa' : ''}" data-comp-uf="${v}" title="${esc(v === '*' ? 'Todas as regiões' : nomeRegiao(v))}">${n}</button>`).join('')}</div>` : '';
-  $('#conteudo').innerHTML = cab + avisoFila + filtroUf + grupos.map(([g, t]) => {
+  const marcadas = Object.values(EDICOES).filter((e) => edicaoMarcada(e.id) && !lista.some((c) => c.id === e.id)
+    && (!S.generoComps || S.generoComps === e.genero) && (S.ufComps === '*' || S.ufComps === e.uf));
+  const emBreve = marcadas.length ? `<h2 class="secao">Próxima competição</h2><div class="grade-cartoes comp-grade">${marcadas.map(cartaoEdicao).join('')}</div>` : '';
+  $('#conteudo').innerHTML = cab + avisoFila + filtroUf + emBreve + grupos.map(([g, t]) => {
     const doGenero = lista.filter((c) => c.genero === g && (S.ufComps === '*' || (c.uf || '') === S.ufComps))
       .sort((a, b) => ordemRegiao(a.uf) - ordemRegiao(b.uf) || (a.grupo === 'Base') - (b.grupo === 'Base') || (a.nivel ?? 9) - (b.nivel ?? 9) || a.nome.localeCompare(b.nome));
     if (!doGenero.length) return '';
@@ -628,22 +631,25 @@ async function renderCompeticoes() {
 
 function abrirCompeticao(id) {
   fecharFichaNavegando();
-  Object.assign(S, { view: 'competicao', compId: id, comp: null, compAba: 'destaques', compFiltros: { ...COMP_FILTROS_VAZIOS } });
+  Object.assign(S, { view: 'competicao', compId: id, comp: null, compAba: null, compRank: 'linha', compFiltros: { ...COMP_FILTROS_VAZIOS } });
   render();
   window.scrollTo(0, 0);
 }
 
 async function renderCompeticao() {
   $('#conteudo').innerHTML = '<div class="topo"><div><button type="button" class="link" data-view="competicoes">← Todas as competições</button></div></div><div class="cartao vazio">Calculando os destaques…</div>';
+  if (edicaoMarcada(S.compId)) { await renderEdicao(EDICOES[S.compId]); return; }
   const p = await api('GET', `/api/competicoes/${encodeURIComponent(S.compId)}`);
   if (S.view !== 'competicao' || S.compId !== p.comp.id) return;
   S.comp = p;
+  if (!S.compAba) S.compAba = p.kpis.ranking && p.kpis.ranking.linha + p.kpis.ranking.goleiros ? 'ranking' : 'destaques';
   desenharCompeticao();
 }
 
 const ABAS_COMP = [
+  ['ranking', 'Ranking'],
   ['destaques', 'Destaques'], ['revelacoes', 'Revelações'], ['artilharia', 'Artilharia'], ['utilizadas', 'Mais utilizadas'],
-  ['goleiras', 'Goleiras'], ['porclube', 'Destaque de cada clube'], ['clubes', 'Clubes'], ['gf', 'Atletas do portfólio'],
+  ['goleiras', 'Goleiras'], ['porclube', 'Destaque de cada clube'], ['clubes', 'Clubes'], ['grupos', 'Grupos e jogos'], ['gf', 'Atletas do portfólio'],
 ];
 
 function listaDaAba(aba = S.compAba) {
@@ -657,6 +663,8 @@ function listaDaAba(aba = S.compAba) {
   const porIndice = (x, y) => y.indice - x.indice || y.minutos - x.minutos;
   const idadeRevelacao = p.comp.idadeMax ? p.comp.idadeMax - 2 : 21;
   switch (aba) {
+    case 'ranking': return base.filter((a) => a.rank && Boolean(a.rank.goleiro) === (S.compRank === 'goleiros') && (f.minMin === '' || a.minutos >= min))
+      .sort((x, y) => x.rank.posicao - y.rank.posicao);
     case 'destaques': return comMinutos.sort(porIndice);
     case 'revelacoes': return comMinutos.filter((a) => a.idade !== null && a.idade <= idadeRevelacao).sort(porIndice);
     case 'artilharia': return base.filter((a) => a.gols > 0).sort((x, y) => y.gols - x.gols || y.g90 - x.g90);
@@ -683,24 +691,28 @@ function desenharCompeticao() {
     <div class="topo"><div><button type="button" class="link" data-view="competicoes">← Todas as competições</button>
       <p class="olho" style="margin-top:14px">${c.genero === 'feminino' ? 'Feminino' : 'Masculino'} · ${c.grupo === 'Base' ? 'Base' : 'Profissional'}${c.uf ? ` · Estadual ${esc(c.uf)}` : c.nivel ? ` · ${c.nivel}ª divisão` : ''}</p>
       <h1>${esc(c.nome)} ${esc(c.ano)}</h1>
-      <p class="sub">Fonte: ${esc(NOMES_FONTE[c.fonte] || c.fonte)}${c.coletado_em ? `, atualizada em ${R.dataBR(c.coletado_em.slice(0, 10))}` : ''}. O ranking considera quem jogou ao menos ${num(k.minMin)} minutos.</p></div>
+      <p class="sub">Fonte: ${esc(NOMES_FONTE[c.fonte] || c.fonte)}${c.coletado_em ? `, atualizada em ${R.dataBR(c.coletado_em.slice(0, 10))}` : ''}. ${k.ranking ? `O ranking considera quem jogou ao menos ${num(k.ranking.minimo)} minutos; os destaques, ${num(k.minMin)}.` : `O ranking considera quem jogou ao menos ${num(k.minMin)} minutos.`}</p></div>
       <div class="linha-botoes" style="margin:0"><button class="btn" data-exportar-comp>Exportar lista</button>${SITE ? '' : `<button class="btn" data-atualizar-comp="${esc(c.caminho)}">Atualizar dados</button>`}</div></div>
     <div class="tiles tiles-comp">
       <div><span>Jogos</span><b>${num(k.jogos)}</b></div>
       <div><span>Gols</span><b>${num(k.gols)}</b><small>${k.jogos ? dec(k.gols / k.jogos) : '0'} por jogo</small></div>
       <div><span>Clubes</span><b>${num(k.clubes)}</b></div>
-      <div><span>Atletas</span><b>${num(k.atletas)}</b><small>${num(k.elegiveis)} no ranking</small></div>
+      <div><span>Atletas</span><b>${num(k.atletas)}</b><small>${num(k.ranking ? k.ranking.linha + k.ranking.goleiros : k.elegiveis)} no ranking</small></div>
       <div><span>Idade mediana</span><b>${k.idadeMediana !== null ? dec(k.idadeMediana) : '—'}</b><small>${k.idadeMediana !== null ? 'de quem está no ranking' : 'sem datas de nascimento'}</small></div>
       ${SITE ? '' : `<div><span>Do portfólio</span><b>${p.gf.length}</b></div>`}
     </div>
-    <div class="abas abas-comp">${ABAS_COMP.filter(([id]) => !SITE || id !== 'gf').map(([id, nome]) => `<button type="button" class="${S.compAba === id ? 'ativa' : ''}" data-comp-aba="${id}">${rotuloAba(id, nome)}</button>`).join('')}</div>
-    <form class="filtros-grade cartao filtros-comp" id="form-comp" ${S.compAba === 'clubes' ? 'hidden' : ''}>
+    <div class="abas abas-comp">${ABAS_COMP.filter(([id]) => (!SITE || id !== 'gf') && (id !== 'ranking' || k.ranking) && (id !== 'grupos' || EDICOES[c.id])).map(([id, nome]) => `<button type="button" class="${S.compAba === id ? 'ativa' : ''}" data-comp-aba="${id}">${rotuloAba(id, nome)}</button>`).join('')}</div>
+    <form class="filtros-grade cartao filtros-comp" id="form-comp" ${S.compAba === 'clubes' || S.compAba === 'grupos' ? 'hidden' : ''}>
       <label class="largo">Clube<select name="clube">${opcoes(p.clubes.map((x) => [x.id, `${x.nome}${x.uf ? ' · ' + x.uf : ''}`]), S.compFiltros.clube, 'Todos os clubes')}</select></label>
       <label>Idade até<input name="idadeMax" type="number" min="10" max="45" value="${esc(S.compFiltros.idadeMax)}"></label>
       <label>Faixa de idade<select name="faixa">${opcoes(Object.entries(R.ROTULOS_FAIXA), S.compFiltros.faixa, 'Todas')}</select></label>
-      <label class="largo">Minutos mínimos<input name="minMin" type="number" min="0" step="45" placeholder="${k.minMin} (padrão da competição)" value="${esc(S.compFiltros.minMin)}"></label>
+      <label class="largo">Minutos mínimos<input name="minMin" type="number" min="0" step="45" placeholder="${S.compAba === 'ranking' ? k.ranking.minimo : k.minMin} (padrão ${S.compAba === 'ranking' ? 'do ranking' : 'da competição'})" value="${esc(S.compFiltros.minMin)}"></label>
     </form>
+    ${S.compAba === 'clubes' && filtraClubes(c) ? formClubesComp(p) : ''}
+    ${S.compAba === 'grupos' ? formEdicao(EDICOES[c.id]) : ''}
+    ${S.compAba === 'ranking' ? `<div class="chips chips-rank">${[['linha', 'Jogadores de linha'], ['goleiros', 'Goleiros']].map(([v, n]) => `<button type="button" class="${S.compRank === v ? 'ativa' : ''}" data-comp-rank="${v}">${n}</button>`).join('')}</div>` : ''}
     <p class="explica-aba">${{
+      ranking: !k.ranking ? '' : k.ranking.linha + k.ranking.goleiros ? explicaRanking(k.ranking) : `O ranking aparece quando os primeiros atletas chegarem a ${num(k.ranking.minimo)} minutos, na segunda rodada. Até lá, veja a aba Destaques.`,
       destaques: 'Maiores índices de destaque da competição: uso pelo técnico, titularidade, produção, idade e campanha do time.',
       revelacoes: `Atletas de até ${idadeRev} anos com minutos suficientes, ordenadas pelo índice.`,
       artilharia: 'Quem mais marcou. Empates são desfeitos pelos gols a cada 90 minutos.',
@@ -708,10 +720,62 @@ function desenharCompeticao() {
       goleiras: `${fem ? 'Goleiras' : 'Goleiros'} com menos gols sofridos a cada 90 minutos em campo (estimativa pelos minutos jogados).`,
       porclube: 'A atleta de maior índice de cada clube: bom ponto de partida para conhecer todas as equipes.',
       clubes: `Campanha dos clubes nesta competição. Clique num clube para ver o elenco${SITE ? '' : ' e as atletas do portfólio que combinam com ele'}.`,
+      grupos: 'Grupos, sedes e tabela da primeira fase, como a FPF divulgou antes do início.',
       gf: 'Atletas do portfólio que jogaram esta competição, com a posição de cada uma no ranking de destaques.',
     }[S.compAba]}</p>
-    <div id="lista-comp"></div>`;
-  desenharListaComp();
+    <div id="${S.compAba === 'grupos' ? 'lista-edicao' : 'lista-comp'}"></div>`;
+  if (S.compAba === 'grupos') carregarClubesDaEdicao().then(desenharListaEdicao).catch((e) => avisar(e.message)); else desenharListaComp();
+}
+
+// Clubes por estado: só na Copinha, que reúne clubes do país inteiro.
+const filtraClubes = (c) => c.caminho === 'fpf/copinha';
+const NOMES_UF = { AC: 'Acre', AL: 'Alagoas', AM: 'Amazonas', AP: 'Amapá', BA: 'Bahia', CE: 'Ceará', DF: 'Distrito Federal', ES: 'Espírito Santo', GO: 'Goiás', MA: 'Maranhão', MG: 'Minas Gerais', MS: 'Mato Grosso do Sul', MT: 'Mato Grosso', PA: 'Pará', PB: 'Paraíba', PE: 'Pernambuco', PI: 'Piauí', PR: 'Paraná', RJ: 'Rio de Janeiro', RN: 'Rio Grande do Norte', RO: 'Rondônia', RR: 'Roraima', RS: 'Rio Grande do Sul', SC: 'Santa Catarina', SE: 'Sergipe', SP: 'São Paulo', TO: 'Tocantins' };
+const semAcento = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+function formClubesComp(p) {
+  const porUf = new Map();
+  for (const x of p.clubes) if (x.uf) porUf.set(x.uf, (porUf.get(x.uf) || 0) + 1);
+  const estados = [...porUf].map(([uf, n]) => [uf, `${NOMES_UF[uf] || uf} (${n})`]).sort((a, b) => a[1].localeCompare(b[1]));
+  return `<form class="filtros-grade cartao filtros-comp" id="form-clubes-comp">
+      <label class="largo">Estado<select name="uf">${opcoes(estados, S.compFiltros.uf, `Todos os estados (${p.clubes.length})`)}</select></label>
+      <label class="largo">Nome do clube<input name="nomeClube" type="search" value="${esc(S.compFiltros.nomeClube)}"></label>
+    </form>`;
+}
+
+// A posição (#) é sempre a da competição inteira, mesmo com o filtro ligado.
+function clubesDaAba() {
+  const f = S.compFiltros;
+  const nome = semAcento(f.nomeClube).trim();
+  return S.comp.clubes.map((x, i) => ({ ...x, posicao: i + 1 }))
+    .filter((x) => (!f.uf || x.uf === f.uf) && (!nome || semAcento(x.nome).includes(nome)));
+}
+
+function explicaRanking(r) {
+  const comum = `Nota de 0 a 100, só com números das súmulas, para quem jogou ao menos ${num(r.minimo)} minutos.`;
+  return S.compRank === 'goleiros'
+    ? `${comum} Conta gols sofridos com o goleiro em campo (45), jogos sem sofrer gol (25), presença nos jogos do time (15) e minutos de mata-mata (15).`
+    : `${comum} Conta gols (35), gols decisivos, que empataram ou abriram vantagem (15), saldo do time com o atleta em campo (20), presença (15) e minutos de mata-mata (15). Pênalti vale 0,75 gol. A súmula não informa assistências nem posição: zagueiros e laterais aparecem menos aqui.`;
+}
+
+function desenharRanking(el, lista) {
+  const gol = S.compRank === 'goleiros';
+  const mostrar = lista.slice(0, 100);
+  const sinal = (n) => (n > 0 ? `+${n}` : String(n));
+  el.innerHTML = `<p class="contagem">${num(lista.length)} ${gol ? 'goleiros' : 'atletas'}${lista.length > mostrar.length ? `, mostrando os ${mostrar.length} primeiros (a planilha traz todos)` : ''}.</p>
+    <div class="tabela-caixa tabela-cartoes"><table class="tabela-destaques">
+    <thead><tr><th>#</th><th>Atleta</th><th>Idade</th><th class="dir">Jogos</th><th class="dir">Minutos</th>${gol
+      ? '<th class="dir">Sofridos</th><th class="dir">Sem sofrer</th>' : '<th class="dir">Gols</th><th class="dir">Decisivos</th><th class="dir">Saldo em campo</th>'}<th class="dir">Nota</th></tr></thead>
+    <tbody>${mostrar.map((a) => `<tr data-abrir="${esc(a.id)}" tabindex="0">
+      <td class="rank">${a.rank.posicao}</td>
+      <td class="cartao-duplo"><b>${esc(a.apelido || a.nome)}</b>${a.acompanhando ? ' <span class="selo azul">Acompanhando</span>' : ''}
+        <small>${esc(a.nome)}</small><small>${esc(a.clube || '')}${a.uf ? ' · ' + esc(a.uf) : ''}</small></td>
+      <td class="cartao-largo cartao-idade">${a.idade ?? '—'}${a.idade !== null ? ' anos' : ''}<br>${selo(a.faixa)}</td>
+      <td class="dir" data-rotulo="Jogos">${a.jogos}<small>${a.titular} titular</small></td>
+      <td class="dir" data-rotulo="Minutos">${num(a.minutos)}<small>${num(a.rank.mataMata)} mata-mata</small></td>
+      ${gol ? `<td class="dir" data-rotulo="Sofridos">${a.rank.contra}<small>${dec(a.rank.sofridos90)} por 90'</small></td><td class="dir" data-rotulo="Sem sofrer">${a.rank.semSofrer}<small>${a.rank.semSofrer === 1 ? 'jogo' : 'jogos'}</small></td>`
+        : `<td class="dir" data-rotulo="Gols">${a.gols}${a.rank.penaltis ? `<small>${a.rank.penaltis} de pênalti</small>` : ''}</td><td class="dir" data-rotulo="Decisivos">${a.rank.decisivos}</td>
+        <td class="dir" data-rotulo="Saldo">${sinal(a.rank.saldo)}<small>${a.rank.pro} fez, ${a.rank.contra} sofreu</small></td>`}
+      <td class="dir" data-rotulo="Nota">${nota(a.rank.nota)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 function desenharListaComp() {
@@ -719,11 +783,14 @@ function desenharListaComp() {
   const el = $('#lista-comp');
   if (!el) return;
   if (S.compAba === 'clubes') {
-    el.innerHTML = `<div class="tabela-caixa"><table>
+    const clubes = clubesDaAba();
+    if (!clubes.length) { el.innerHTML = '<div class="cartao vazio">Nenhum clube com esses filtros.</div>'; return; }
+    const contagem = filtraClubes(p.comp) ? `<p class="contagem">${num(clubes.length)} ${clubes.length === 1 ? 'clube' : 'clubes'}${S.compFiltros.uf ? ` · ${esc(NOMES_UF[S.compFiltros.uf] || S.compFiltros.uf)}` : ''}.</p>` : '';
+    el.innerHTML = `${contagem}<div class="tabela-caixa"><table>
       <thead><tr><th>#</th><th>Clube</th><th class="dir">Jogos</th><th class="dir">Aprov.</th><th class="dir">Gols feitos</th><th class="dir">Gols sofridos</th><th>Destaque do clube</th></tr></thead>
-      <tbody>${p.clubes.map((x, i) => {
+      <tbody>${clubes.map((x) => {
         const melhor = p.atletas.find((a) => a.clube_id === x.id && a.elegivel);
-        return `<tr data-clube="${esc(x.id)}" data-comp="${esc(p.comp.id)}" tabindex="0"><td class="rank">${i + 1}</td>
+        return `<tr data-clube="${esc(x.id)}" data-comp="${esc(p.comp.id)}" tabindex="0"><td class="rank">${x.posicao}</td>
           <td><b>${esc(x.nome)}</b><small>${esc(x.uf || '')}</small></td><td class="dir">${x.jogos}<small>${x.v}V ${x.e}E ${x.d}D</small></td>
           <td class="dir num">${x.aprov}%</td><td class="dir">${dec(x.gpj)}<small>por jogo</small></td><td class="dir">${dec(x.gcj)}<small>por jogo</small></td>
           <td>${melhor ? `${nota(melhor.indice)} <span class="inline-nome">${esc(melhor.apelido || melhor.nome)}</span>` : '—'}</td></tr>`;
@@ -735,6 +802,7 @@ function desenharListaComp() {
     el.innerHTML = `<div class="cartao vazio">${S.compAba === 'gf' ? 'Nenhuma atleta do portfólio jogou esta competição (ou ela ainda não foi ligada à base).' : 'Nenhuma atleta com esses filtros.'}</div>`;
     return;
   }
+  if (S.compAba === 'ranking') { desenharRanking(el, lista); return; }
   const goleiras = S.compAba === 'goleiras';
   const mostrar = lista.slice(0, 100);
   el.innerHTML = `<p class="contagem">${num(lista.length)} atletas${lista.length > mostrar.length ? `, mostrando as ${mostrar.length} primeiras (a planilha traz todas)` : ''}.</p>
@@ -754,17 +822,261 @@ function desenharListaComp() {
 
 function exportarCompeticao() {
   const p = S.comp;
-  const lista = S.compAba === 'clubes' ? [] : listaDaAba();
+  const clubes = S.compAba === 'clubes';
+  const lista = clubes ? clubesDaAba() : listaDaAba();
   const celula = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const colunas = ['Posição', 'Nome', 'Apelido', 'Clube', 'UF', 'Idade', 'Nascimento', 'Naturalidade', 'Jogos', 'Titular', 'Minutos', 'Minutagem %', 'Gols', "Gols sofridos/90'", 'Índice', 'Motivos'];
   const linhas = [colunas.map(celula).join(';')].concat(lista.map((a, i) => [i + 1, a.nome, a.apelido, a.clube, a.uf, a.idade, a.nascimento, a.naturalidade,
     a.jogos, a.titular, a.minutos, a.perc, a.gols, a.gs90 !== null ? dec(a.gs90) : '', a.indice, a.motivos.join(' · ')].map(celula).join(';')));
+  if (clubes) {
+    linhas.splice(0, linhas.length, ['Posição', 'Clube', 'UF', 'Jogos', 'Vitórias', 'Empates', 'Derrotas', 'Aproveitamento %', 'Gols por jogo', 'Sofridos por jogo'].map(celula).join(';'),
+      ...lista.map((x) => [x.posicao, x.nome, x.uf, x.jogos, x.v, x.e, x.d, x.aprov, dec(x.gpj), dec(x.gcj)].map(celula).join(';')));
+  } else if (S.compAba === 'ranking') {
+    linhas.splice(0, linhas.length, ['Posição', 'Nome', 'Apelido', 'Clube', 'UF', 'Idade', 'Nascimento', 'Jogos', 'Titular', 'Minutos', 'Minutos de mata-mata', 'Gols', 'De pênalti', 'Decisivos',
+      'Gols do time em campo', 'Sofridos em campo', "Sofridos/90'", 'Jogos sem sofrer', 'Nota'].map(celula).join(';'),
+    ...lista.map((a) => [a.rank.posicao, a.nome, a.apelido, a.clube, a.uf, a.idade, a.nascimento, a.jogos, a.titular, a.minutos, a.rank.mataMata, a.gols, a.rank.penaltis, a.rank.decisivos,
+      a.rank.pro, a.rank.contra, dec(a.rank.sofridos90), a.rank.semSofrer, a.rank.nota].map(celula).join(';')));
+  }
   const nomeAba = (ABAS_COMP.find(([id]) => id === S.compAba) || [, 'lista'])[1].toLowerCase().replace(/\s+/g, '-');
   const blob = new Blob(['﻿' + linhas.join('\r\n')], { type: 'text/csv;charset=utf-8' });
   const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${p.comp.nome}-${p.comp.ano}-${nomeAba}.csv`.replace(/\s+/g, '-').toLowerCase() });
   link.click();
   URL.revokeObjectURL(link.href);
-  avisar(`Planilha com ${num(lista.length)} atletas gerada.`);
+  avisar(`Planilha com ${num(lista.length)} ${clubes ? 'clubes' : 'atletas'} gerada.`);
+}
+
+// ---------------- Edição marcada (Copinha 2027) ----------------
+// Clubes, grupos e tabela da primeira fase de uma competição que ainda não tem súmulas. Enquanto a base não
+// tem jogos dela, esta tela ocupa o lugar do painel; depois, vira a aba "Grupos e jogos" do painel normal.
+// Conferido em 23/12/2026: tabela da FPF republicada por dois sites e duas listas independentes de grupos.
+// Cada grupo: [sede, estádio, ['nome|UF|E se estreante|códigos do clube na base'], 'dia hora mandante+visitante'].
+const EDICOES = {
+  'fpf/copinha/2027': {
+    caminho: 'fpf/copinha', ano: '2027', nome: 'Copinha (Copa São Paulo Júnior)', genero: 'masculino', uf: 'SP',
+    inicio: '2027-01-02', fim: '2027-01-25', nascidos: [2006, 2011], inscritos: 30, avancam: 2,
+    grupos: [
+      ['Votuporanga', 'Arena Plínio Marin', ['Votuporanguense|SP||sp-votuporanguense', 'Fortaleza|CE||63238 ce-fortaleza-ce ce-fortaleza-ec-saf-ce', 'Mirassol|SP||sp-mirassol', 'Paulistano|MT|E|'], '03 16:00 03, 03 18:15 12, 06 18:45 02, 06 21:00 31, 09 16:00 23, 09 18:15 01'],
+      ['José Bonifácio', 'Estádio Municipal Antônio Pereira Braga', ['José Bonifácio|SP||sp-jose-bonifacio', 'América|RJ||20046 rj-america-rj', 'Guarani|SP||sp-guarani', 'Olímpico|SE||se-olimpico-ec-se'], '03 12:45 03, 03 15:00 12, 06 08:45 02, 06 11:00 31, 09 12:45 23, 09 15:00 01'],
+      ['São José do Rio Preto', 'Benedito Teixeira', ['América|SP||sp-america', 'Grêmio|RS||20013 rs-gremio rs-gremio-rs', 'Araucária|PR|E|pr-araucaria', 'Athletic|MG||59896 mg-athletic mg-athletic-club-saf-mg'], '02 12:45 03, 02 15:00 12, 05 08:45 02, 05 11:00 31, 08 08:45 23, 08 11:00 01'],
+      ['Olímpia', 'Maria Tereza Breda', ['Olímpia|SP|E|sp-olimpia', 'Goiás|GO||20028 go-goias-go', 'Red Bull Bragantino|SP||20007 sp-red-bull-bragantino', 'Juventude Samas|MA||ma-juventude-samas-ma'], '03 17:45 03, 03 20:00 12, 06 16:45 31, 06 19:00 02, 09 18:45 23, 09 21:00 01'],
+      ['Assis', 'Estádio Municipal Antônio Silva Viana', ['VOCEM|SP||', 'Vitória|BA||20018 ba-vitoria ba-vitoria-ba', 'CSA|AL||20045 al-csa-al', 'Fluminense|PI||35775'], '03 16:00 12, 03 18:15 03, 06 16:00 02, 06 18:45 31, 09 16:00 23, 09 18:15 01'],
+      ['Presidente Prudente', 'Paulo Constantino', ['Grêmio Prudente|SP||sp-gremio-prudente', 'Chapecoense|SC||20086 sc-chapecoense sc-chapecoense-sc', 'Bangu|RJ||rj-bangu-rj', 'Rio Branco|ES||62546 es-rio-branco-a-c-saf es-rio-branco-saf-es'], '03 15:00 12, 03 17:15 03, 06 18:45 02, 06 21:00 31, 09 15:00 23, 09 17:15 01'],
+      ['Embu das Artes', 'Estádio Municipal Hermínio Espósito', ['Referência|SP||sp-referencia-fc', 'América|RN||62025 rn-america-fc-saf-rn', 'Sertãozinho|SP||', 'Monte Roraima|RR||62190 rr-monte-roraima-rr'], '03 15:00 03, 03 17:15 12, 06 16:45 02, 06 19:00 31, 09 15:00 23, 09 17:15 01'],
+      ['Sorocaba', 'Walter Ribeiro', ['Real Soccer|SP||sp-real-soccer', 'Corinthians|SP||20001 sp-corinthians', 'Cerrado|GO|E|', 'Tirol|CE||62217 ce-saf-tirol-ce'], '03 08:45 03, 03 11:00 12, 06 18:45 02, 06 21:00 31, 09 10:00 01, 09 12:45 23'],
+      ['Franca', 'Estádio Municipal Dr. Lancha Filho', ['Francana|SP||sp-francana', 'Atlético Mineiro|MG||62194 mg-atletico-saf mg-atletico-mineiro-saf-mg', 'Ponte Preta|SP||20037 sp-ponte-preta', 'União Atlético Clube|TO||20389 to-uniao-atletica-araguainense-to'], '02 19:00 12, 02 21:15 03, 05 18:45 31, 05 21:00 02, 08 18:00 23, 08 20:15 01'],
+      ['Patrocínio Paulista', 'Estádio Municipal Galileu de Andrade Lopes', ['Meia Noite|SP||sp-meia-noite-saf', 'Cuiabá|MT||20800 mt-cuiaba-saf-mt', 'Coimbra|MG||mg-coimbra-saf mg-coimbra-ec-saf-mg', 'CSE|AL||35522 al-cse-al'], '03 12:45 03, 03 15:00 12, 06 12:45 02, 06 15:00 31, 09 12:45 23, 09 15:00 01'],
+      ['Jaú', 'Zezinho Magalhães', ['XV de Jaú|SP||sp-xv-jau', 'Bahia|BA||61377 ba-bahia ba-bahia-saf-ba', 'Novorizontino|SP||31514 sp-gremio-novorizontino', 'Ji-Paraná|RO||'], '04 18:45 03, 04 21:00 12, 07 16:45 31, 07 19:00 02, 10 15:00 23, 10 17:15 01'],
+      ['Tietê', 'José Ferreira Alves', ['Comercial de Tietê|SP||sp-comercial-fc-tiete', 'Náutico|PE||20023 pe-nautico-pe', 'Ituano|SP||sp-ituano sp-ituano-saf', 'Macapá|AP||20401'], '03 12:45 03, 03 15:00 12, 06 12:45 02, 06 15:00 31, 09 12:45 23, 09 15:00 01'],
+      ['Ribeirão Preto', 'Dr. Francisco de Palma Travassos', ['Comercial de Ribeirão Preto|SP||sp-comercial-rp', 'Botafogo|RJ||60175 rj-saf-botafogo-rj', 'Capivariano|SP||sp-capivariano', 'QFC|RN||62340 rn-qfc-saf-rn'], '03 18:45 03, 03 21:00 12, 06 16:45 02, 06 19:00 31, 09 10:00 01, 09 12:45 23'],
+      ['Cravinhos', 'Estádio Municipal José Vessi', ['I9|SP||sp-i9-futebol-clube', 'Coritiba|PR||61590 pr-coritiba-saf pr-coritiba-saf-pr pr-coritiba', 'Botafogo|SP||56654 sp-botafogo', 'União/ABC|MS||'], '03 16:45 12, 03 19:00 03, 06 18:45 02, 06 21:00 31, 09 16:45 23, 09 19:00 01'],
+      ['São Carlos', 'Prof. Luís Augusto de Oliveira', ['Grêmio São-Carlense|SP||sp-gremio-sao-carlense', 'São Paulo|SP||20005 sp-sao-paulo', 'Quixadá|CE||ce-quixada-fc-ce', 'Capitão Poço|PA||pa-capitao-poco-pa'], '04 16:45 03, 04 19:00 12, 07 17:00 31, 07 19:15 02, 10 08:45 23, 10 11:00 01'],
+      ['Paulínia', 'Estádio Municipal Luís Perissinotto', ['Paulinense|SP|E|sp-sc-paulinense', 'Avaí|SC||20058 sc-avai sc-avai-sc', 'Noroeste|SP||20082 sp-noroeste', 'São José|RS||20319 rs-sao-jose-rs'], '03 12:45 03, 03 15:00 12, 06 12:45 02, 06 15:00 31, 09 12:45 23, 09 15:00 01'],
+      ['Cosmópolis', 'Thelmo de Almeida', ['Cosmopolitano|SP||sp-cosmopolitano', 'Remo|PA||pa-remo pa-remo-pa', 'Água Santa|SP||31399 sp-agua-santa', 'Madureira|RJ||20249 rj-madureira-rj'], '04 12:45 03, 04 15:00 12, 07 12:45 02, 07 15:00 31, 10 08:45 23, 10 11:00 01'],
+      ['Araras', 'Dr. Hermínio Ometto', ['União São João|SP||', 'Santos|SP||20008 sp-santos', 'Olímpica de Itabaiana|SE||', 'Porto Vitória|ES||53162 es-porto-vitoria-f-c es-porto-vitoria-fc-es'], '03 19:00 12, 03 21:15 03, 06 15:15 02, 06 17:30 31, 09 16:45 23, 09 19:00 01'],
+      ['Guarulhos', 'Antônio Soares de Oliveira', ['Flamengo de Guarulhos|SP||sp-aa-flamengo', 'Ceará|CE||20031 ce-ceara-ce', 'XV de Piracicaba|SP||20072 sp-xv-piracicaba', 'Campo Grande|MS|E|'], '04 12:45 03, 04 15:00 12, 07 12:45 31, 07 15:00 02, 10 12:45 23, 10 15:00 01'],
+      ['São Paulo · Terceiro Milênio', 'CDC Maria Felizarda', ['Terceiro Milênio|SP|E|sp-terceiro-milenio-saf', 'Retrô|PE||55531 pe-retro-pe', 'Portuguesa|SP||63521 sp-portuguesa-saf sp-portuguesa-desp', 'Tailândia|PA|E|'], '04 16:45 03, 04 19:00 12, 07 16:45 02, 07 19:00 31, 10 08:45 23, 10 11:00 01'],
+      ['Mogi das Cruzes', 'Prefeito Francisco Ribeiro Nogueira', ['União Mogi|SP||sp-uniao-mogi', 'Vasco da Gama|RJ||60646 rj-vasco-da-gama-saf-rj', 'Camaçariense|BA||ba-sport-clube-camacariense', 'Barra|SC||40387 sc-barra sc-barra-futebol-clube sc-barra-fc-sc'], '03 08:45 03, 03 11:00 12, 06 12:45 02, 06 15:00 31, 09 10:30 01, 09 12:45 23'],
+      ['Itaquaquecetuba', 'Estádio Municipal Ildeu Silvestre do Carmo', ['Itaquaquecetuba|SP||sp-itaquaquecetuba-ac', 'América|MG||59897 mg-america-saf mg-america-fc-saf-mg', 'Ferroviária|SP||sp-ferroviaria', 'Sobradinho|DF||20124 df-sobradinho-ec-df'], '04 12:45 03, 04 15:00 12, 07 12:45 31, 07 15:00 02, 10 08:45 23, 10 11:00 01'],
+      ['Taubaté', 'Joaquim de Morais Filho', ['Taubaté|SP||sp-taubate', 'Internacional|RS||20011 rs-internacional rs-internacional-rs', 'Independência|AC||20380', 'GA Sampaio|RR||20353'], '04 17:15 12, 04 19:30 03, 07 18:45 02, 07 21:00 31, 10 16:45 23, 10 19:00 01'],
+      ['Guaratinguetá', 'Prof. Dário Rodrigues Leite', ['Atlético Guaratinguetá|SP||sp-atletico-guaratingueta-saf', 'Vila Nova|GO||20079 go-vila-nova-go', 'São José|SP||sp-sao-jose-ec-saf', 'Rio Grande|RN|E|'], '04 12:45 03, 04 15:00 12, 07 12:45 31, 07 15:00 02, 10 08:45 23, 10 11:00 01'],
+      ['Barueri', 'Arena Crefisa Barueri', ['Palmeiras|SP||20002 sp-palmeiras', 'Santa Cruz|PE||20039 pe-santa-cruz-pe', 'Cascavel|PR||21922 pr-futebol-clube-cascavel-pr pr-futebol-clube-cascavel', 'Pinheiro|MA||'], '05 18:45 12, 05 21:00 03, 08 18:45 31, 08 21:00 02, 11 16:45 23, 11 19:00 01'],
+      ['Santana de Parnaíba', 'Prefeito Gabriel Marques da Silva', ['Sfera|SP||60441 sp-sfera-fc', 'Juventude|RS||20027 rs-juventude rs-juventude-rs', 'Fluminense de Feira|BA||ba-fluminense-de-feira', 'São Paulo do Amapá|AP||32795'], '04 16:45 12, 04 19:00 03, 07 16:45 31, 07 19:00 02, 10 15:00 23, 10 17:15 01'],
+      ['Osasco', 'Estádio Municipal Pref. José Liberatti', ['Osasco Sporting|SP||sp-osasco-sporting', 'Fluminense|RJ||20014 rj-fluminense-rj', 'Fast Clube|AM||20073 am-fast-clube-am', 'Batalhão|TO||38083 to-batalhao-fc-to'], '04 18:45 03, 04 21:00 12, 07 19:00 31, 07 21:15 02, 10 08:45 23, 10 11:00 01'],
+      ['São Paulo · Centro Olímpico', 'CERET', ['Centro Olímpico|SP||sp-ad-centro-olimpico', 'CRB|AL||20032 al-crb-al', 'Portuguesa Santista|SP||sp-aa-portuguesa', 'Sampaio Corrêa|RJ|E|32387'], '04 16:45 03, 04 19:00 12, 07 18:45 31, 07 21:00 02, 10 15:00 23, 10 17:15 01'],
+      ['São Paulo · Nacional', 'Nicolau Alayon', ['Nacional|SP||sp-nacional', 'Sport|PE||20010 pe-sport-recife-pe', 'São Bernardo FC|SP||31790 sp-sao-bernardo-fc', 'Patriotas|PR||'], '04 08:45 03, 04 11:00 12, 07 12:45 02, 07 15:00 31, 10 12:45 23, 10 15:00 01'],
+      ['São Paulo · Juventus', 'Conde Rodolfo Crespi', ['Juventus|SP||sp-juventus sp-juventus-saf', 'Criciúma|SC||20019 sc-criciuma sc-criciuma-sc', 'EC São Bernardo|SP||sp-ec-sao-bernardo', 'Canaã|DF||df-canaa-ec-df'], '03 12:45 03, 03 15:00 12, 06 08:45 31, 06 11:00 02, 09 12:45 23, 09 15:00 01'],
+      ['Santo André', 'Bruno José Daniel', ['Santo André|SP||sp-santo-andre', 'Cruzeiro|MG||59849 mg-cruzeiro-saf mg-cruzeiro-saf-mg', 'Treze|PB||20071', 'Amadense|SE|E|'], '05 15:00 12, 05 17:15 03, 08 16:45 02, 08 19:00 31, 11 18:45 23, 11 21:00 01'],
+      ['São Paulo · Ibrachina', 'Ibrachina Arena', ['Ibrachina|SP||59238 sp-ibrachina-fc', 'Atlético Goianiense|GO||62261 go-atletico-goianiense-saf-go', 'Brasiliense|DF||62652 df-brasiliense-saf-df', 'Paysandu|PA||20017 pa-paysandu'], '04 12:45 03, 04 15:00 12, 07 12:45 31, 07 15:00 02, 10 08:45 23, 10 11:00 01'],
+    ],
+  },
+};
+
+for (const e of Object.values(EDICOES)) {
+  e.id = `${e.caminho}/${e.ano}`;
+  e.clubes = [];
+  e.jogos = [];
+  e.grupos = e.grupos.map(([sede, estadio, clubes, jogos], i) => {
+    const g = { n: i + 1, sede, estadio };
+    g.clubes = clubes.map((t) => {
+      const [nome, uf, estreia, ids] = t.split('|');
+      return { nome, uf, estreante: estreia === 'E', ids: ids ? ids.split(' ') : [], grupo: g };
+    });
+    g.jogos = jogos.split(', ').map((t) => {
+      const [dia, hora, par] = t.split(' ');
+      return { data: `${e.inicio.slice(0, 8)}${dia}`, hora, mandante: g.clubes[par[0]], visitante: g.clubes[par[1]], grupo: g };
+    });
+    e.clubes.push(...g.clubes);
+    e.jogos.push(...g.jogos);
+    return g;
+  });
+  e.clubes.sort((a, b) => a.nome.localeCompare(b.nome) || a.uf.localeCompare(b.uf));
+  e.jogos.sort((a, b) => (a.data + a.hora).localeCompare(b.data + b.hora) || a.grupo.n - b.grupo.n);
+}
+
+const temJogosNaBase = (id) => (S.comps || []).some((c) => c.id === id && c.jogos > 0);
+const edicaoMarcada = (id) => (EDICOES[id] && !temJogosNaBase(id) ? EDICOES[id] : null);
+const diaMes = (d) => `${d.slice(8)}/${d.slice(5, 7)}`;
+const diaDaSemana = (d) => new Date(`${d}T12:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+// "Começa em 10 dias", "Começa hoje", "Em andamento".
+function quandoComeca(e) {
+  const dias = Math.round((new Date(`${e.inicio}T12:00`) - new Date(`${S.hoje}T12:00`)) / 86400000);
+  if (S.hoje > e.fim) return 'Encerrada';
+  return dias > 1 ? `Começa em ${dias} dias` : dias === 1 ? 'Começa amanhã' : dias === 0 ? 'Começa hoje' : 'Em andamento';
+}
+
+function cartaoEdicao(e) {
+  const abre = e.jogos[0];
+  return `<button type="button" class="cartao comp-cartao" data-competicao="${esc(e.id)}">
+    <span class="posicao-gf">${quandoComeca(e)}</span>
+    <span class="comp-nome">${esc(e.nome)} <small>${esc(e.ano)}</small></span>
+    <span class="comp-numeros"><span><b>${num(e.clubes.length)}</b> clubes</span><span><b>${num(e.grupos.length)}</b> grupos</span><span><b>${num(e.jogos.length)}</b> jogos</span></span>
+    <span class="sub">Abertura em ${diaMes(abre.data)}, às ${abre.hora}: ${esc(abre.mandante.nome)} x ${esc(abre.visitante.nome)}, em ${esc(abre.grupo.sede)}.</span>
+    <span class="comp-rodape">Federação Paulista<span class="seta">Ver clubes e grupos →</span></span>
+  </button>`;
+}
+
+// O que a base já tem de cada clube, das competições que mais dizem sobre o elenco da Copinha para as demais.
+const pesoComp = (c) => (/copinha/i.test(c.competicao) ? 0 : c.idadeMax === 20 ? 1 : c.idadeMax === 17 ? 2 : !c.base ? 3 : 4) * 10 + (2030 - Number(c.competicao.slice(-4)));
+const nomeCurtoComp = (nome) => nome.replace(/ \(.*?\)/, '');
+
+async function carregarClubesDaEdicao() {
+  if (S.clubesDaBase) return;
+  const porId = new Map();
+  for (const c of await api('GET', '/api/clubes?genero=masculino')) {
+    if (!porId.has(c.id)) porId.set(c.id, []);
+    porId.get(c.id).push(c);
+  }
+  S.clubesDaBase = porId;
+}
+const naBase = (clube) => clube.ids.flatMap((id) => S.clubesDaBase?.get(id) || []).sort((a, b) => pesoComp(a) - pesoComp(b) || b.jogos - a.jogos);
+
+function filtroEdicao() {
+  const f = S.compFiltros;
+  const nome = semAcento(f.nomeClube).trim();
+  const ligado = Boolean(f.uf || nome);
+  return { ligado, passa: (c) => (!f.uf || c.uf === f.uf) && (!nome || semAcento(c.nome).includes(nome)) };
+}
+
+function formEdicao(e) {
+  const porUf = new Map();
+  for (const c of e.clubes) porUf.set(c.uf, (porUf.get(c.uf) || 0) + 1);
+  const estados = [...porUf].map(([uf, n]) => [uf, `${NOMES_UF[uf] || uf} (${n})`]).sort((a, b) => a[1].localeCompare(b[1]));
+  return `<form class="filtros-grade cartao filtros-comp" id="form-edicao">
+      <label class="largo">Estado<select name="uf">${opcoes(estados, S.compFiltros.uf, `Todos os estados (${e.clubes.length})`)}</select></label>
+      <label class="largo">Nome do clube<input name="nomeClube" type="search" value="${esc(S.compFiltros.nomeClube)}"></label>
+    </form>`;
+}
+
+// Clube com dados na base abre a ficha (elenco e números); sem dados, fica só o nome.
+function clubeDaEdicao(c, marcar) {
+  const [melhor] = naBase(c);
+  const nome = `<b>${esc(c.nome)}</b> <small>${esc(c.uf)}${c.estreante ? ' · estreante' : ''}</small>`;
+  return `<li class="${marcar ? 'marcado' : ''}">${melhor
+    ? `<button type="button" data-clube="${esc(melhor.id)}" data-comp="${esc(melhor.competicaoId)}" title="Ver o elenco na base (${esc(melhor.competicao)})">${nome}<span class="seta" aria-hidden="true">→</span></button>`
+    : `<span class="sem-ficha">${nome}<small>sem dados</small></span>`}</li>`;
+}
+
+const linhaJogo = (j, comGrupo) => `<li><time datetime="${j.data}T${j.hora}">${comGrupo ? j.hora : `${diaMes(j.data)} ${j.hora}`}</time>
+  <span>${esc(j.mandante.nome)}-${j.mandante.uf} x ${esc(j.visitante.nome)}-${j.visitante.uf}${comGrupo ? `<small>Grupo ${j.grupo.n} · ${esc(j.grupo.sede)}</small>` : ''}</span></li>`;
+
+function gradeGrupos(e) {
+  const f = filtroEdicao();
+  const grupos = e.grupos.filter((g) => !f.ligado || g.clubes.some(f.passa));
+  if (!grupos.length) return '<div class="cartao vazio">Nenhum clube com esses filtros.</div>';
+  return `<p class="contagem">${num(grupos.length)} ${grupos.length === 1 ? 'grupo' : 'grupos'}. Os ${e.avancam} primeiros de cada um avançam. Clique num clube para ver o elenco que a base já tem.</p>
+    <div class="grade-cartoes comp-grade">${grupos.map((g) => `<section class="cartao grupo-cartao">
+      <h3>Grupo ${g.n} <small>${esc(g.sede)}</small></h3>
+      <ul class="grupo-clubes">${g.clubes.map((c) => clubeDaEdicao(c, f.ligado && f.passa(c))).join('')}</ul>
+      <details><summary>Jogos do grupo</summary><p class="sub">${esc(g.estadio)}</p><ul class="lista-jogos">${g.jogos.map((j) => linhaJogo(j, false)).join('')}</ul></details>
+    </section>`).join('')}</div>`;
+}
+
+function listaJogosEdicao(e) {
+  const f = filtroEdicao();
+  const jogos = e.jogos.filter((j) => f.passa(j.mandante) || f.passa(j.visitante));
+  if (!jogos.length) return '<div class="cartao vazio">Nenhum jogo com esses filtros.</div>';
+  const dias = [...new Set(jogos.map((j) => j.data))];
+  return `<p class="contagem">${num(jogos.length)} jogos marcados da primeira fase. Horários de Brasília.</p>
+    <div class="grade-cartoes comp-grade">${dias.map((d) => {
+      const doDia = jogos.filter((j) => j.data === d);
+      return `<section class="cartao grupo-cartao"><h3>${esc(diaDaSemana(d))} <small>${doDia.length} ${doDia.length === 1 ? 'jogo' : 'jogos'}</small></h3><ul class="lista-jogos">${doDia.map((j) => linhaJogo(j, true)).join('')}</ul></section>`;
+    }).join('')}</div>`;
+}
+
+const estreiaDe = (e, c) => e.jogos.find((j) => j.mandante === c || j.visitante === c);
+
+function tabelaClubesEdicao(e) {
+  const f = filtroEdicao();
+  const clubes = e.clubes.filter(f.passa);
+  if (!clubes.length) return '<div class="cartao vazio">Nenhum clube com esses filtros.</div>';
+  return `<p class="contagem">${num(clubes.length)} ${clubes.length === 1 ? 'clube' : 'clubes'}${S.compFiltros.uf ? ` · ${esc(NOMES_UF[S.compFiltros.uf] || S.compFiltros.uf)}` : ''}.</p>
+    <div class="tabela-caixa tabela-cartoes"><table><thead><tr><th>Clube</th><th>Grupo</th><th>Estreia</th><th>Elenco na base</th></tr></thead>
+    <tbody>${clubes.map((c) => {
+      const j = estreiaDe(e, c);
+      const rival = j.mandante === c ? j.visitante : j.mandante;
+      const comps = naBase(c);
+      return `<tr><td class="cartao-largo"><b>${esc(c.nome)}</b><small>${esc(NOMES_UF[c.uf] || c.uf)}${c.estreante ? ' · estreante' : ''}</small></td>
+        <td data-rotulo="Grupo">${c.grupo.n}<small>${esc(c.grupo.sede)}</small></td>
+        <td class="cartao-duplo" data-rotulo="Estreia">${diaMes(j.data)}, ${j.hora}<small>contra ${esc(rival.nome)}-${rival.uf}</small></td>
+        <td class="cartao-largo elenco-base">${comps.length ? comps.slice(0, 4).map((x) => `<button type="button" class="link" data-clube="${esc(x.id)}" data-comp="${esc(x.competicaoId)}">${esc(nomeCurtoComp(x.competicao))}</button>`).join('') : '<span class="sub">Sem dados na base</span>'}</td></tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+
+const ABAS_EDICAO = [['grupos', 'Grupos', gradeGrupos], ['jogos', 'Jogos por dia', listaJogosEdicao], ['clubes', 'Clubes', tabelaClubesEdicao]];
+
+async function renderEdicao(e) {
+  S.comp = null;
+  if (!ABAS_EDICAO.some(([id]) => id === S.compAba)) S.compAba = 'grupos';
+  S.clubesDaBase = null;
+  await carregarClubesDaEdicao();
+  if (S.view !== 'competicao' || S.compId !== e.id) return;
+  const comDados = e.clubes.filter((c) => naBase(c).length).length;
+  const comecou = S.hoje >= e.inicio;
+  $('#conteudo').innerHTML = `
+    <div class="topo"><div><button type="button" class="link" data-view="competicoes">← Todas as competições</button>
+      <p class="olho" style="margin-top:14px">Masculino · Base · ${quandoComeca(e)}</p>
+      <h1>${esc(e.nome)} ${esc(e.ano)}</h1>
+      <p class="sub">De ${diaMes(e.inicio)} a ${R.dataBR(e.fim)}, para nascidos entre ${e.nascidos[0]} e ${e.nascidos[1]}. Cada clube fecha ${e.inscritos} inscritos até ${diaMes(e.inicio)}. ${comecou
+        ? 'Os atletas aparecem aqui conforme as súmulas são lidas.' : 'Os nomes dos atletas entram quando saírem as súmulas dos jogos.'}</p></div>
+      <div class="linha-botoes" style="margin:0"><button class="btn" data-exportar-edicao>Exportar planilha</button>${comecou && !SITE ? `<button class="btn prim" data-coletar-edicao="${esc(e.id)}">Buscar súmulas</button>` : ''}</div></div>
+    <div class="tiles tiles-comp">
+      <div><span>Clubes</span><b>${num(e.clubes.length)}</b><small>${e.clubes.filter((c) => c.estreante).length} estreantes</small></div>
+      <div><span>Estados</span><b>${new Set(e.clubes.map((c) => c.uf)).size}</b><small>com o Distrito Federal</small></div>
+      <div><span>Grupos</span><b>${num(e.grupos.length)}</b><small>de 4 clubes</small></div>
+      <div><span>Jogos marcados</span><b>${num(e.jogos.length)}</b><small>da primeira fase</small></div>
+      <div><span>Já na base</span><b>${num(comDados)}</b><small>clubes com elenco</small></div>
+    </div>
+    <div class="abas abas-comp">${ABAS_EDICAO.map(([id, nome]) => `<button type="button" class="${S.compAba === id ? 'ativa' : ''}" data-edicao-aba="${id}">${nome}</button>`).join('')}</div>
+    ${formEdicao(e)}<div id="lista-edicao"></div>`;
+  desenharListaEdicao();
+}
+
+function desenharListaEdicao() {
+  const e = EDICOES[S.compId];
+  const el = $('#lista-edicao');
+  if (!e || !el) return;
+  const aba = ABAS_EDICAO.find(([id]) => id === S.compAba) || ABAS_EDICAO[0];
+  el.innerHTML = aba[2](e);
+}
+
+function exportarEdicao() {
+  const e = EDICOES[S.compId];
+  const f = filtroEdicao();
+  const jogos = S.compAba === 'jogos';
+  const linhas = jogos
+    ? [['Data', 'Hora', 'Mandante', 'UF', 'Visitante', 'UF', 'Grupo', 'Sede', 'Estádio'], ...e.jogos.filter((j) => f.passa(j.mandante) || f.passa(j.visitante))
+      .map((j) => [R.dataBR(j.data), j.hora, j.mandante.nome, j.mandante.uf, j.visitante.nome, j.visitante.uf, j.grupo.n, j.grupo.sede, j.grupo.estadio])]
+    : [['Clube', 'UF', 'Grupo', 'Sede', 'Estádio', 'Estreante', 'Estreia', 'Hora', 'Adversário da estreia', 'Elenco na base'], ...e.clubes.filter(f.passa).map((c) => {
+      const j = estreiaDe(e, c);
+      const rival = j.mandante === c ? j.visitante : j.mandante;
+      return [c.nome, c.uf, c.grupo.n, c.grupo.sede, c.grupo.estadio, c.estreante ? 'Sim' : '', R.dataBR(j.data), j.hora, `${rival.nome}-${rival.uf}`, naBase(c).map((x) => nomeCurtoComp(x.competicao)).join(', ')];
+    })];
+  const csv = linhas.map((l) => l.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' })), download: `copinha-${e.ano}-${jogos ? 'jogos' : 'clubes'}.csv` });
+  link.click();
+  URL.revokeObjectURL(link.href);
+  avisar(`Planilha com ${num(linhas.length - 1)} ${jogos ? 'jogos' : 'clubes'} gerada.`);
 }
 
 // ---------------- Acompanhados ----------------
@@ -992,10 +1304,10 @@ async function renderEquipe() {
 
 let tempoFiltro;
 document.addEventListener('input', (ev) => {
-  if (ev.target.closest('#form-comp')) {
+  if (ev.target.closest('#form-comp, #form-clubes-comp, #form-edicao')) {
     S.compFiltros[ev.target.name] = ev.target.value;
     clearTimeout(tempoFiltro);
-    tempoFiltro = setTimeout(desenharListaComp, 200);
+    tempoFiltro = setTimeout(ev.target.closest('#form-edicao') ? desenharListaEdicao : desenharListaComp, 200);
     return;
   }
   const form = ev.target.closest('#form-filtros, #form-clubes');
@@ -1067,7 +1379,20 @@ document.addEventListener('click', async (ev) => {
     if (ufComp) { S.ufComps = ufComp.dataset.compUf; renderCompeticoes(); return; }
     const abaComp = t.closest('[data-comp-aba]');
     if (abaComp) { S.compAba = abaComp.dataset.compAba; desenharCompeticao(); return; }
-    if (t.closest('[data-exportar-comp]')) { exportarCompeticao(); return; }
+    const rankComp = t.closest('[data-comp-rank]');
+    if (rankComp) { S.compRank = rankComp.dataset.compRank; desenharCompeticao(); return; }
+    if (t.closest('[data-exportar-comp]')) { if (S.compAba === 'grupos') exportarEdicao(); else exportarCompeticao(); return; }
+    const abaEdicao = t.closest('[data-edicao-aba]');
+    if (abaEdicao) { S.compAba = abaEdicao.dataset.edicaoAba; $$('[data-edicao-aba]').forEach((b) => b.classList.toggle('ativa', b === abaEdicao)); desenharListaEdicao(); return; }
+    if (t.closest('[data-exportar-edicao]')) { exportarEdicao(); return; }
+    const coletarEdicao = t.closest('[data-coletar-edicao]');
+    if (coletarEdicao) {
+      const e = EDICOES[coletarEdicao.dataset.coletarEdicao];
+      S.coleta = await api('POST', '/api/coleta', { caminho: e.caminho, ano: e.ano });
+      acompanharColeta();
+      avisar('Leitura das súmulas colocada na fila. Acompanhe em "Base de dados".');
+      return;
+    }
     const atualizarComp = t.closest('[data-atualizar-comp]');
     if (atualizarComp) {
       S.coleta = await api('POST', '/api/coleta', { caminho: atualizarComp.dataset.atualizarComp, ano: S.comp.comp.ano });
@@ -1112,10 +1437,12 @@ document.addEventListener('click', async (ev) => {
       return;
     }
     if (t.closest('[data-atualizar-tudo]')) {
-      const n = S.comps.length;
+      const novas = Object.values(EDICOES).filter((e) => S.hoje >= e.inicio && S.hoje <= e.fim && !S.comps.some((c) => c.id === e.id));
+      const n = S.comps.length + novas.length;
       if (!S.site && S.eu?.papel === 'admin') S.site = await api('GET', '/api/site').catch(() => null);
       const noSite = S.site?.conectado && S.site?.automatico ? '\n\nAo terminar, a base nova vai sozinha para o site dos assinantes.' : '';
       if (!confirm(`Buscar na internet os jogos e as súmulas novos das ${n} competições da base?\n\nO app lê só o que ainda não tem. Pode levar algumas horas, e o app precisa ficar aberto até terminar. Dá para continuar usando enquanto isso.${noSite}`)) return;
+      for (const e of novas) S.coleta = await api('POST', '/api/coleta', { caminho: e.caminho, ano: e.ano });
       S.coleta = await api('POST', '/api/coleta/todas');
       renderAtualizar(); acompanharColeta();
       if (S.view === 'base') renderBase();

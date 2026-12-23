@@ -320,6 +320,7 @@ td.motivos-celula { font-size: 12.5px; color: #3f4a5b; min-width: 180px; line-he
 /* Competições por estado */
 h3.subsecao { margin: 18px 0 10px; font: 600 12px/1.2 Inter, system-ui, sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--suave); }
 .chips-uf { display: inline-flex; flex-wrap: wrap; margin: 0 0 6px; }
+.chips-rank { display: inline-flex; margin: 0 0 12px; }
 table.mini tr.linha-regiao td { padding-top: 18px; border-bottom: 1px solid var(--linha-forte); font-weight: 700; color: var(--destaque-escuro); }
 table.mini tr.linha-regiao:first-child td { padding-top: 6px; }
 table.mini tr.linha-regiao small { display: block; font-weight: 500; color: var(--suave); }
@@ -405,3 +406,25 @@ table.mini tr.linha-regiao small { display: block; font-weight: 500; color: var(
   /* Com duas linhas de telas o menu fica alto: rola junto com a página em vez de ficar preso no topo. */
   .lateral.menu-longo { position: relative; padding-bottom: 6px; }
 }
+
+/* ---------- Edição marcada (Copinha 2027): grupos e tabela ---------- */
+.grupo-cartao { display: flex; flex-direction: column; gap: 12px; }
+.grupo-cartao h3 { margin: 0; font: 700 18px/1.2 var(--titulo); letter-spacing: -.01em; color: var(--marinho); }
+.grupo-cartao h3 small { font: 500 13px var(--sans); color: var(--suave); margin-left: 4px; }
+.grupo-clubes, .lista-jogos { list-style: none; margin: 0; padding: 0; }
+.grupo-clubes li { border-top: 1px solid var(--linha); }
+.grupo-clubes li > * { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 9px 8px; background: none; border: 0; border-radius: 6px; font: inherit; color: inherit; text-align: left; }
+.grupo-clubes button { cursor: pointer; }
+.grupo-clubes button:hover { background: var(--destaque-fundo); }
+.grupo-clubes small { color: var(--suave); font-size: 12.5px; }
+.grupo-clubes .seta, .grupo-clubes .sem-ficha > small:last-child { margin-left: auto; }
+.grupo-clubes .seta { color: var(--destaque-escuro); font-weight: 700; }
+.grupo-clubes .sem-ficha > small:last-child { color: var(--sutil); white-space: nowrap; }
+.grupo-clubes li.marcado > * { background: var(--destaque-fundo); }
+.grupo-cartao summary { cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--destaque-escuro); padding: 4px 0; }
+.grupo-cartao details .sub { margin: 4px 0 6px; font-size: 13px; }
+.lista-jogos li { display: flex; gap: 12px; padding: 7px 0; border-top: 1px solid var(--linha); font-size: 13.5px; }
+.lista-jogos li:first-child { border-top: 0; }
+.lista-jogos time { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--suave); }
+.lista-jogos small { display: block; color: var(--suave); font-size: 12.5px; }
+.elenco-base .link { margin: 0 14px 4px 0; font-size: 13.5px; }
