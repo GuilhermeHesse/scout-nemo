@@ -411,6 +411,7 @@ table.mini tr.linha-regiao small { display: block; font-weight: 500; color: var(
 .grupo-cartao { display: flex; flex-direction: column; gap: 12px; }
 .grupo-cartao h3 { margin: 0; font: 700 18px/1.2 var(--titulo); letter-spacing: -.01em; color: var(--marinho); }
 .grupo-cartao h3 small { font: 500 13px var(--sans); color: var(--suave); margin-left: 4px; }
+.grupo-nota { margin: -4px 0 0; padding: 8px 10px; border-left: 3px solid var(--ambar); background: var(--ambar-fundo); border-radius: 0 6px 6px 0; font-size: 12.5px; line-height: 1.45; color: var(--tinta); }
 .grupo-clubes, .lista-jogos { list-style: none; margin: 0; padding: 0; }
 .grupo-clubes li { border-top: 1px solid var(--linha); }
 .grupo-clubes li > * { display: flex; align-items: baseline; gap: 6px; width: 100%; padding: 9px 8px; background: none; border: 0; border-radius: 6px; font: inherit; color: inherit; text-align: left; }

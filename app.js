@@ -849,7 +849,8 @@ function exportarCompeticao() {
 // Clubes, grupos e tabela da primeira fase de uma competição que ainda não tem súmulas. Enquanto a base não
 // tem jogos dela, esta tela ocupa o lugar do painel; depois, vira a aba "Grupos e jogos" do painel normal.
 // Conferido em 23/12/2026: tabela da FPF republicada por dois sites e duas listas independentes de grupos.
-// Cada grupo: [sede, estádio, ['nome|UF|E se estreante|códigos do clube na base'], 'dia hora mandante+visitante'].
+// Revisto em 28/12/2026: o Grupo 12 saiu de Tietê (estádio alagado) para Santana de Parnaíba, com novos horários.
+// Cada grupo: [sede, estádio, ['nome|UF|E se estreante|códigos do clube na base'], 'dia hora mandante+visitante', nota opcional].
 const EDICOES = {
   'fpf/copinha/2027': {
     caminho: 'fpf/copinha', ano: '2027', nome: 'Copinha (Copa São Paulo Júnior)', genero: 'masculino', uf: 'SP',
@@ -866,7 +867,8 @@ const EDICOES = {
       ['Franca', 'Estádio Municipal Dr. Lancha Filho', ['Francana|SP||sp-francana', 'Atlético Mineiro|MG||62194 mg-atletico-saf mg-atletico-mineiro-saf-mg', 'Ponte Preta|SP||20037 sp-ponte-preta', 'União Atlético Clube|TO||20389 to-uniao-atletica-araguainense-to'], '02 19:00 12, 02 21:15 03, 05 18:45 31, 05 21:00 02, 08 18:00 23, 08 20:15 01'],
       ['Patrocínio Paulista', 'Estádio Municipal Galileu de Andrade Lopes', ['Meia Noite|SP||sp-meia-noite-saf', 'Cuiabá|MT||20800 mt-cuiaba-saf-mt', 'Coimbra|MG||mg-coimbra-saf mg-coimbra-ec-saf-mg', 'CSE|AL||35522 al-cse-al'], '03 12:45 03, 03 15:00 12, 06 12:45 02, 06 15:00 31, 09 12:45 23, 09 15:00 01'],
       ['Jaú', 'Zezinho Magalhães', ['XV de Jaú|SP||sp-xv-jau', 'Bahia|BA||61377 ba-bahia ba-bahia-saf-ba', 'Novorizontino|SP||31514 sp-gremio-novorizontino', 'Ji-Paraná|RO||'], '04 18:45 03, 04 21:00 12, 07 16:45 31, 07 19:00 02, 10 15:00 23, 10 17:15 01'],
-      ['Tietê', 'José Ferreira Alves', ['Comercial de Tietê|SP||sp-comercial-fc-tiete', 'Náutico|PE||20023 pe-nautico-pe', 'Ituano|SP||sp-ituano sp-ituano-saf', 'Macapá|AP||20401'], '03 12:45 03, 03 15:00 12, 06 12:45 02, 06 15:00 31, 09 12:45 23, 09 15:00 01'],
+      ['Santana de Parnaíba', 'Prefeito Gabriel Marques da Silva', ['Comercial de Tietê|SP||sp-comercial-fc-tiete', 'Náutico|PE||20023 pe-nautico-pe', 'Ituano|SP||sp-ituano sp-ituano-saf', 'Macapá|AP||20401'], '03 15:00 03, 03 17:15 12, 06 15:00 02, 06 17:15 31, 09 15:00 23, 09 17:15 01',
+        'Mudou de sede: os jogos seriam em Tietê, mas a FPF transferiu o grupo porque o estádio alagou. As datas continuam as mesmas, e os horários passaram de 12h45 e 15h para 15h e 17h15 (atualizado em 28/12).'],
       ['Ribeirão Preto', 'Dr. Francisco de Palma Travassos', ['Comercial de Ribeirão Preto|SP||sp-comercial-rp', 'Botafogo|RJ||60175 rj-saf-botafogo-rj', 'Capivariano|SP||sp-capivariano', 'QFC|RN||62340 rn-qfc-saf-rn'], '03 18:45 03, 03 21:00 12, 06 16:45 02, 06 19:00 31, 09 10:00 01, 09 12:45 23'],
       ['Cravinhos', 'Estádio Municipal José Vessi', ['I9|SP||sp-i9-futebol-clube', 'Coritiba|PR||61590 pr-coritiba-saf pr-coritiba-saf-pr pr-coritiba', 'Botafogo|SP||56654 sp-botafogo', 'União/ABC|MS||'], '03 16:45 12, 03 19:00 03, 06 18:45 02, 06 21:00 31, 09 16:45 23, 09 19:00 01'],
       ['São Carlos', 'Prof. Luís Augusto de Oliveira', ['Grêmio São-Carlense|SP||sp-gremio-sao-carlense', 'São Paulo|SP||20005 sp-sao-paulo', 'Quixadá|CE||ce-quixada-fc-ce', 'Capitão Poço|PA||pa-capitao-poco-pa'], '04 16:45 03, 04 19:00 12, 07 17:00 31, 07 19:15 02, 10 08:45 23, 10 11:00 01'],
@@ -895,8 +897,8 @@ for (const e of Object.values(EDICOES)) {
   e.id = `${e.caminho}/${e.ano}`;
   e.clubes = [];
   e.jogos = [];
-  e.grupos = e.grupos.map(([sede, estadio, clubes, jogos], i) => {
-    const g = { n: i + 1, sede, estadio };
+  e.grupos = e.grupos.map(([sede, estadio, clubes, jogos, nota], i) => {
+    const g = { n: i + 1, sede, estadio, nota };
     g.clubes = clubes.map((t) => {
       const [nome, uf, estreia, ids] = t.split('|');
       return { nome, uf, estreante: estreia === 'E', ids: ids ? ids.split(' ') : [], grupo: g };
@@ -987,6 +989,7 @@ function gradeGrupos(e) {
   return `<p class="contagem">${num(grupos.length)} ${grupos.length === 1 ? 'grupo' : 'grupos'}. Os ${e.avancam} primeiros de cada um avançam. Clique num clube para ver o elenco que a base já tem.</p>
     <div class="grade-cartoes comp-grade">${grupos.map((g) => `<section class="cartao grupo-cartao">
       <h3>Grupo ${g.n} <small>${esc(g.sede)}</small></h3>
+      ${g.nota ? `<p class="grupo-nota">${esc(g.nota)}</p>` : ''}
       <ul class="grupo-clubes">${g.clubes.map((c) => clubeDaEdicao(c, f.ligado && f.passa(c))).join('')}</ul>
       <details><summary>Jogos do grupo</summary><p class="sub">${esc(g.estadio)}</p><ul class="lista-jogos">${g.jogos.map((j) => linhaJogo(j, false)).join('')}</ul></details>
     </section>`).join('')}</div>`;
@@ -1111,6 +1114,14 @@ async function renderAcompanhados() {
 // ---------------- Base de dados ----------------
 
 function renderBase() {
+  // Durante a coleta esta tela se redesenha a cada 3 s. Quem está preenchendo o cartão do site não pode perder o
+  // que digitou: o cartão antigo (com os campos e o cursor) volta para o lugar do novo.
+  const cartaoAntigo = $('#cartao-site');
+  const preenchendo = Boolean(cartaoAntigo?.querySelector('#form-site'))
+    && (cartaoAntigo.contains(document.activeElement) || [...cartaoAntigo.querySelectorAll('input')].some((i) => i.value));
+  const foco = preenchendo && cartaoAntigo.contains(document.activeElement) ? document.activeElement : null;
+  let selecao = null;
+  try { if (foco) selecao = [foco.selectionStart, foco.selectionEnd]; } catch { /* campo de e-mail não tem seleção */ }
   const c = S.coleta;
   const porId = new Map(S.comps.map((x) => [x.id, x]));
   const linha = (item) => {
@@ -1155,9 +1166,16 @@ function renderBase() {
       ${c.erro ? `<p class="erro" style="margin-top:10px">${esc(c.erro)}</p>` : ''}
       <ul class="log">${(c.mensagens || []).slice(0, 6).map((m) => `<li>${esc(m)}</li>`).join('')}</ul>
     </section>
-    <section class="grade-2">${grupo('masculino', 'Masculino')}${grupo('feminino', 'Feminino')}</section>
     ${!SITE && S.eu?.papel === 'admin' ? cartaoSite() : ''}
+    <section class="grade-2">${grupo('masculino', 'Masculino')}${grupo('feminino', 'Feminino')}</section>
     <p class="nota-legal">Cada competição leva de 10 minutos a 1 hora e meia, porque o app espera entre uma página e outra para não sobrecarregar o site da CBF. A coleta só avança com o app aberto. Se parar no meio, a próxima continua de onde parou.</p>`;
+  if (preenchendo) {
+    $('#cartao-site')?.replaceWith(cartaoAntigo);
+    if (foco) {
+      foco.focus();
+      try { if (selecao?.[0] != null) foco.setSelectionRange(...selecao); } catch { /* idem */ }
+    }
+  }
 }
 
 // ---------------- Site dos assinantes (publicação) ----------------
