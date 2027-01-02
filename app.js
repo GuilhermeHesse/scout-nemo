@@ -586,7 +586,7 @@ const NOMES_FONTE = { cbf: 'CBF', fmf: 'Federação Mineira', fpf: 'Federação 
 const REGIOES_COMP = [['', 'Nacionais (CBF)'], ['MG', 'Minas Gerais'], ['SP', 'São Paulo'], ['ES', 'Espírito Santo'], ['BA', 'Bahia'], ['RS', 'Rio Grande do Sul'], ['SC', 'Santa Catarina'], ['PR', 'Paraná'], ['PA', 'Pará']];
 const nomeRegiao = (uf) => (REGIOES_COMP.find(([u]) => u === (uf || '')) || [uf, uf])[1];
 const ordemRegiao = (uf) => { const i = REGIOES_COMP.findIndex(([u]) => u === (uf || '')); return i < 0 ? 99 : i; };
-const COMP_FILTROS_VAZIOS = { clube: '', idadeMax: '', faixa: '', minMin: '', uf: '', nomeClube: '' };
+const COMP_FILTROS_VAZIOS = { clube: '', idadeMax: '', faixa: '', minMin: '', uf: '', nomeClube: '', nomeAtleta: '', anoNasc: '', clubeExato: null };
 Object.assign(S, { generoComps: '', ufComps: '*', compId: null, comp: null, compAba: 'destaques', compFiltros: { ...COMP_FILTROS_VAZIOS } });
 
 async function renderCompeticoes() {
@@ -642,6 +642,7 @@ async function renderCompeticao() {
   const p = await api('GET', `/api/competicoes/${encodeURIComponent(S.compId)}`);
   if (S.view !== 'competicao' || S.compId !== p.comp.id) return;
   S.comp = p;
+  Object.assign(S, { clubesDaBase: null, inscritosDe: null });
   if (!S.compAba) S.compAba = p.kpis.ranking && p.kpis.ranking.linha + p.kpis.ranking.goleiros ? 'ranking' : 'destaques';
   desenharCompeticao();
 }
@@ -649,8 +650,11 @@ async function renderCompeticao() {
 const ABAS_COMP = [
   ['ranking', 'Ranking'],
   ['destaques', 'Destaques'], ['revelacoes', 'Revelações'], ['artilharia', 'Artilharia'], ['utilizadas', 'Mais utilizadas'],
-  ['goleiras', 'Goleiras'], ['porclube', 'Destaque de cada clube'], ['clubes', 'Clubes'], ['grupos', 'Grupos e jogos'], ['gf', 'Atletas do portfólio'],
+  ['goleiras', 'Goleiras'], ['porclube', 'Destaque de cada clube'], ['clubes', 'Clubes'], ['grupos', 'Grupos e jogos'], ['inscritos', 'Atletas inscritos'], ['gf', 'Atletas do portfólio'],
 ];
+
+// Abas do painel que mostram a edição marcada (grupos da primeira fase e inscritos).
+const daEdicao = (aba) => aba === 'grupos' || aba === 'inscritos';
 
 function listaDaAba(aba = S.compAba) {
   const p = S.comp;
@@ -701,15 +705,15 @@ function desenharCompeticao() {
       <div><span>Idade mediana</span><b>${k.idadeMediana !== null ? dec(k.idadeMediana) : '—'}</b><small>${k.idadeMediana !== null ? 'de quem está no ranking' : 'sem datas de nascimento'}</small></div>
       ${SITE ? '' : `<div><span>Do portfólio</span><b>${p.gf.length}</b></div>`}
     </div>
-    <div class="abas abas-comp">${ABAS_COMP.filter(([id]) => (!SITE || id !== 'gf') && (id !== 'ranking' || k.ranking) && (id !== 'grupos' || EDICOES[c.id])).map(([id, nome]) => `<button type="button" class="${S.compAba === id ? 'ativa' : ''}" data-comp-aba="${id}">${rotuloAba(id, nome)}</button>`).join('')}</div>
-    <form class="filtros-grade cartao filtros-comp" id="form-comp" ${S.compAba === 'clubes' || S.compAba === 'grupos' ? 'hidden' : ''}>
+    <div class="abas abas-comp">${ABAS_COMP.filter(([id]) => (!SITE || id !== 'gf') && (id !== 'ranking' || k.ranking) && (!daEdicao(id) || EDICOES[c.id])).map(([id, nome]) => `<button type="button" class="${S.compAba === id ? 'ativa' : ''}" data-comp-aba="${id}">${rotuloAba(id, nome)}</button>`).join('')}</div>
+    <form class="filtros-grade cartao filtros-comp" id="form-comp" ${S.compAba === 'clubes' || daEdicao(S.compAba) ? 'hidden' : ''}>
       <label class="largo">Clube<select name="clube">${opcoes(p.clubes.map((x) => [x.id, `${x.nome}${x.uf ? ' · ' + x.uf : ''}`]), S.compFiltros.clube, 'Todos os clubes')}</select></label>
       <label>Idade até<input name="idadeMax" type="number" min="10" max="45" value="${esc(S.compFiltros.idadeMax)}"></label>
       <label>Faixa de idade<select name="faixa">${opcoes(Object.entries(R.ROTULOS_FAIXA), S.compFiltros.faixa, 'Todas')}</select></label>
       <label class="largo">Minutos mínimos<input name="minMin" type="number" min="0" step="45" placeholder="${S.compAba === 'ranking' ? k.ranking.minimo : k.minMin} (padrão ${S.compAba === 'ranking' ? 'do ranking' : 'da competição'})" value="${esc(S.compFiltros.minMin)}"></label>
     </form>
     ${S.compAba === 'clubes' && filtraClubes(c) ? formClubesComp(p) : ''}
-    ${S.compAba === 'grupos' ? formEdicao(EDICOES[c.id]) : ''}
+    ${daEdicao(S.compAba) ? formEdicao(EDICOES[c.id]) : ''}
     ${S.compAba === 'ranking' ? `<div class="chips chips-rank">${[['linha', 'Jogadores de linha'], ['goleiros', 'Goleiros']].map(([v, n]) => `<button type="button" class="${S.compRank === v ? 'ativa' : ''}" data-comp-rank="${v}">${n}</button>`).join('')}</div>` : ''}
     <p class="explica-aba">${{
       ranking: !k.ranking ? '' : k.ranking.linha + k.ranking.goleiros ? explicaRanking(k.ranking) : `O ranking aparece quando os primeiros atletas chegarem a ${num(k.ranking.minimo)} minutos, na segunda rodada. Até lá, veja a aba Destaques.`,
@@ -721,10 +725,11 @@ function desenharCompeticao() {
       porclube: 'A atleta de maior índice de cada clube: bom ponto de partida para conhecer todas as equipes.',
       clubes: `Campanha dos clubes nesta competição. Clique num clube para ver o elenco${SITE ? '' : ' e as atletas do portfólio que combinam com ele'}.`,
       grupos: 'Grupos, sedes e tabela da primeira fase, como a FPF divulgou antes do início.',
+      inscritos: 'Quem cada clube inscreveu, pela lista preliminar da FPF.',
       gf: 'Atletas do portfólio que jogaram esta competição, com a posição de cada uma no ranking de destaques.',
     }[S.compAba]}</p>
-    <div id="${S.compAba === 'grupos' ? 'lista-edicao' : 'lista-comp'}"></div>`;
-  if (S.compAba === 'grupos') carregarClubesDaEdicao().then(desenharListaEdicao).catch((e) => avisar(e.message)); else desenharListaComp();
+    <div id="${daEdicao(S.compAba) ? 'lista-edicao' : 'lista-comp'}"></div>`;
+  if (daEdicao(S.compAba)) carregarClubesDaEdicao().then(desenharListaEdicao).catch((e) => avisar(e.message)); else desenharListaComp();
 }
 
 // Clubes por estado: só na Copinha, que reúne clubes do país inteiro.
@@ -850,45 +855,46 @@ function exportarCompeticao() {
 // tem jogos dela, esta tela ocupa o lugar do painel; depois, vira a aba "Grupos e jogos" do painel normal.
 // Conferido em 23/12/2026: tabela da FPF republicada por dois sites e duas listas independentes de grupos.
 // Revisto em 28/12/2026: o Grupo 12 saiu de Tietê (estádio alagado) para Santana de Parnaíba, com novos horários.
-// Cada grupo: [sede, estádio, ['nome|UF|E se estreante|códigos do clube na base'], 'dia hora mandante+visitante', nota opcional].
+// Revisto em 02/01/2027: horários da tabela oficial da FPF, com os jogos mudados em 30/12 por causa do calor.
+// Cada grupo: [sede, estádio, ['nome|UF|E se estreante|códigos do clube na base|código no censo da FPF'], 'dia hora mandante+visitante', nota opcional].
 const EDICOES = {
   'fpf/copinha/2027': {
     caminho: 'fpf/copinha', ano: '2027', nome: 'Copinha (Copa São Paulo Júnior)', genero: 'masculino', uf: 'SP',
     inicio: '2027-01-02', fim: '2027-01-25', nascidos: [2006, 2011], inscritos: 30, avancam: 2,
     grupos: [
-      ['Votuporanga', 'Arena Plínio Marin', ['Votuporanguense|SP||sp-votuporanguense', 'Fortaleza|CE||63238 ce-fortaleza-ce ce-fortaleza-ec-saf-ce', 'Mirassol|SP||sp-mirassol', 'Paulistano|MT|E|'], '03 16:00 03, 03 18:15 12, 06 18:45 02, 06 21:00 31, 09 16:00 23, 09 18:15 01'],
-      ['José Bonifácio', 'Estádio Municipal Antônio Pereira Braga', ['José Bonifácio|SP||sp-jose-bonifacio', 'América|RJ||20046 rj-america-rj', 'Guarani|SP||sp-guarani', 'Olímpico|SE||se-olimpico-ec-se'], '03 12:45 03, 03 15:00 12, 06 08:45 02, 06 11:00 31, 09 12:45 23, 09 15:00 01'],
-      ['São José do Rio Preto', 'Benedito Teixeira', ['América|SP||sp-america', 'Grêmio|RS||20013 rs-gremio rs-gremio-rs', 'Araucária|PR|E|pr-araucaria', 'Athletic|MG||59896 mg-athletic mg-athletic-club-saf-mg'], '02 12:45 03, 02 15:00 12, 05 08:45 02, 05 11:00 31, 08 08:45 23, 08 11:00 01'],
-      ['Olímpia', 'Maria Tereza Breda', ['Olímpia|SP|E|sp-olimpia', 'Goiás|GO||20028 go-goias-go', 'Red Bull Bragantino|SP||20007 sp-red-bull-bragantino', 'Juventude Samas|MA||ma-juventude-samas-ma'], '03 17:45 03, 03 20:00 12, 06 16:45 31, 06 19:00 02, 09 18:45 23, 09 21:00 01'],
-      ['Assis', 'Estádio Municipal Antônio Silva Viana', ['VOCEM|SP||', 'Vitória|BA||20018 ba-vitoria ba-vitoria-ba', 'CSA|AL||20045 al-csa-al', 'Fluminense|PI||35775'], '03 16:00 12, 03 18:15 03, 06 16:00 02, 06 18:45 31, 09 16:00 23, 09 18:15 01'],
-      ['Presidente Prudente', 'Paulo Constantino', ['Grêmio Prudente|SP||sp-gremio-prudente', 'Chapecoense|SC||20086 sc-chapecoense sc-chapecoense-sc', 'Bangu|RJ||rj-bangu-rj', 'Rio Branco|ES||62546 es-rio-branco-a-c-saf es-rio-branco-saf-es'], '03 15:00 12, 03 17:15 03, 06 18:45 02, 06 21:00 31, 09 15:00 23, 09 17:15 01'],
-      ['Embu das Artes', 'Estádio Municipal Hermínio Espósito', ['Referência|SP||sp-referencia-fc', 'América|RN||62025 rn-america-fc-saf-rn', 'Sertãozinho|SP||', 'Monte Roraima|RR||62190 rr-monte-roraima-rr'], '03 15:00 03, 03 17:15 12, 06 16:45 02, 06 19:00 31, 09 15:00 23, 09 17:15 01'],
-      ['Sorocaba', 'Walter Ribeiro', ['Real Soccer|SP||sp-real-soccer', 'Corinthians|SP||20001 sp-corinthians', 'Cerrado|GO|E|', 'Tirol|CE||62217 ce-saf-tirol-ce'], '03 08:45 03, 03 11:00 12, 06 18:45 02, 06 21:00 31, 09 10:00 01, 09 12:45 23'],
-      ['Franca', 'Estádio Municipal Dr. Lancha Filho', ['Francana|SP||sp-francana', 'Atlético Mineiro|MG||62194 mg-atletico-saf mg-atletico-mineiro-saf-mg', 'Ponte Preta|SP||20037 sp-ponte-preta', 'União Atlético Clube|TO||20389 to-uniao-atletica-araguainense-to'], '02 19:00 12, 02 21:15 03, 05 18:45 31, 05 21:00 02, 08 18:00 23, 08 20:15 01'],
-      ['Patrocínio Paulista', 'Estádio Municipal Galileu de Andrade Lopes', ['Meia Noite|SP||sp-meia-noite-saf', 'Cuiabá|MT||20800 mt-cuiaba-saf-mt', 'Coimbra|MG||mg-coimbra-saf mg-coimbra-ec-saf-mg', 'CSE|AL||35522 al-cse-al'], '03 12:45 03, 03 15:00 12, 06 12:45 02, 06 15:00 31, 09 12:45 23, 09 15:00 01'],
-      ['Jaú', 'Zezinho Magalhães', ['XV de Jaú|SP||sp-xv-jau', 'Bahia|BA||61377 ba-bahia ba-bahia-saf-ba', 'Novorizontino|SP||31514 sp-gremio-novorizontino', 'Ji-Paraná|RO||'], '04 18:45 03, 04 21:00 12, 07 16:45 31, 07 19:00 02, 10 15:00 23, 10 17:15 01'],
-      ['Santana de Parnaíba', 'Prefeito Gabriel Marques da Silva', ['Comercial de Tietê|SP||sp-comercial-fc-tiete', 'Náutico|PE||20023 pe-nautico-pe', 'Ituano|SP||sp-ituano sp-ituano-saf', 'Macapá|AP||20401'], '03 15:00 03, 03 17:15 12, 06 15:00 02, 06 17:15 31, 09 15:00 23, 09 17:15 01',
+      ['Votuporanga', 'Arena Plínio Marin', ['Votuporanguense|SP||sp-votuporanguense|votuporanguense', 'Fortaleza|CE||63238 ce-fortaleza-ce ce-fortaleza-ec-saf-ce|fortaleza-ec-saf-ce', 'Mirassol|SP||sp-mirassol|mirassol', 'Paulistano|MT|E||paulistano-mt'], '03 16:00 03, 03 18:15 12, 06 18:45 02, 06 21:00 31, 09 16:00 23, 09 18:15 01'],
+      ['José Bonifácio', 'Estádio Municipal Antônio Pereira Braga', ['José Bonifácio|SP||sp-jose-bonifacio|jose-bonifacio', 'América|RJ||20046 rj-america-rj|america-rj', 'Guarani|SP||sp-guarani|guarani', 'Olímpico|SE||se-olimpico-ec-se|olimpico-ec-se'], '03 08:45 03, 03 15:00 12, 06 08:45 02, 06 15:00 31, 09 08:45 23, 09 15:00 01'],
+      ['São José do Rio Preto', 'Benedito Teixeira', ['América|SP||sp-america|america', 'Grêmio|RS||20013 rs-gremio rs-gremio-rs|gremio-rs', 'Araucária|PR|E|pr-araucaria|araucaria-saf-pr', 'Athletic|MG||59896 mg-athletic mg-athletic-club-saf-mg|athletic-club-saf-mg'], '02 08:45 03, 02 15:00 12, 05 08:45 02, 05 15:00 31, 08 08:45 23, 08 15:00 01'],
+      ['Olímpia', 'Maria Tereza Breda', ['Olímpia|SP|E|sp-olimpia|olimpia', 'Goiás|GO||20028 go-goias-go|goias-go', 'Red Bull Bragantino|SP||20007 sp-red-bull-bragantino|red-bull-bragantino', 'Juventude Samas|MA||ma-juventude-samas-ma|juventude-samas-ma'], '03 17:45 03, 03 20:00 12, 06 16:45 31, 06 19:00 02, 09 18:45 23, 09 21:00 01'],
+      ['Assis', 'Estádio Municipal Antônio Silva Viana', ['VOCEM|SP|||vocem', 'Vitória|BA||20018 ba-vitoria ba-vitoria-ba|vitoria-ba', 'CSA|AL||20045 al-csa-al|csa-al', 'Fluminense|PI||35775|fluminense-pi'], '03 16:00 12, 03 18:15 03, 06 21:00 02, 06 18:45 31, 09 16:00 23, 09 18:15 01'],
+      ['Presidente Prudente', 'Paulo Constantino', ['Grêmio Prudente|SP||sp-gremio-prudente|gremio-prudente', 'Chapecoense|SC||20086 sc-chapecoense sc-chapecoense-sc|chapecoense-sc', 'Bangu|RJ||rj-bangu-rj|bangu-rj', 'Rio Branco|ES||62546 es-rio-branco-a-c-saf es-rio-branco-saf-es|rio-branco-saf-es'], '03 15:00 12, 03 17:15 03, 06 18:45 02, 06 21:00 31, 09 15:00 23, 09 17:15 01'],
+      ['Embu das Artes', 'Estádio Municipal Hermínio Espósito', ['Referência|SP||sp-referencia-fc|referencia-fc', 'América|RN||62025 rn-america-fc-saf-rn|america-fc-saf-rn', 'Sertãozinho|SP|||sertaozinho', 'Monte Roraima|RR||62190 rr-monte-roraima-rr|monte-roraima-rr'], '03 15:00 03, 03 17:15 12, 06 16:45 02, 06 19:00 31, 09 15:00 23, 09 17:15 01'],
+      ['Sorocaba', 'Walter Ribeiro', ['Real Soccer|SP||sp-real-soccer|real-soccer', 'Corinthians|SP||20001 sp-corinthians|corinthians', 'Cerrado|GO|E||cerrado-ec-go', 'Tirol|CE||62217 ce-saf-tirol-ce|saf-tirol-ce'], '03 08:45 03, 03 11:00 12, 06 18:45 02, 06 21:00 31, 09 10:00 01, 09 15:00 23'],
+      ['Franca', 'Estádio Municipal Dr. Lancha Filho', ['Francana|SP||sp-francana|francana', 'Atlético Mineiro|MG||62194 mg-atletico-saf mg-atletico-mineiro-saf-mg|atletico-mineiro-saf-mg', 'Ponte Preta|SP||20037 sp-ponte-preta|ponte-preta', 'União Atlético Clube|TO||20389 to-uniao-atletica-araguainense-to|uniao-ac-to'], '02 19:00 12, 02 21:15 03, 05 18:45 31, 05 21:00 02, 08 18:00 23, 08 20:15 01'],
+      ['Patrocínio Paulista', 'Estádio Municipal Galileu de Andrade Lopes', ['Meia Noite|SP||sp-meia-noite-saf|meia-noite-saf', 'Cuiabá|MT||20800 mt-cuiaba-saf-mt|cuiaba-saf-mt', 'Coimbra|MG||mg-coimbra-saf mg-coimbra-ec-saf-mg|coimbra-ec-saf-mg', 'CSE|AL||35522 al-cse-al|cse-al'], '03 08:45 03, 03 15:00 12, 06 08:45 02, 06 15:00 31, 09 08:45 23, 09 15:00 01'],
+      ['Jaú', 'Zezinho Magalhães', ['XV de Jaú|SP||sp-xv-jau|xv-jau', 'Bahia|BA||61377 ba-bahia ba-bahia-saf-ba|bahia-saf-ba', 'Novorizontino|SP||31514 sp-gremio-novorizontino|gremio-novorizontino', 'Ji-Paraná|RO|||ji-parana-ro'], '04 18:45 03, 04 21:00 12, 07 16:45 31, 07 19:00 02, 10 15:00 23, 10 17:15 01'],
+      ['Santana de Parnaíba', 'Prefeito Gabriel Marques da Silva', ['Comercial de Tietê|SP||sp-comercial-fc-tiete|comercial-fc-tiete', 'Náutico|PE||20023 pe-nautico-pe|nautico-pe', 'Ituano|SP||sp-ituano sp-ituano-saf|ituano-saf', 'Macapá|AP||20401|ec-macapa-ap'], '03 15:00 03, 03 17:15 12, 06 15:00 02, 06 17:15 31, 09 15:00 23, 09 17:15 01',
         'Mudou de sede: os jogos seriam em Tietê, mas a FPF transferiu o grupo porque o estádio alagou. As datas continuam as mesmas, e os horários passaram de 12h45 e 15h para 15h e 17h15 (atualizado em 28/12).'],
-      ['Ribeirão Preto', 'Dr. Francisco de Palma Travassos', ['Comercial de Ribeirão Preto|SP||sp-comercial-rp', 'Botafogo|RJ||60175 rj-saf-botafogo-rj', 'Capivariano|SP||sp-capivariano', 'QFC|RN||62340 rn-qfc-saf-rn'], '03 18:45 03, 03 21:00 12, 06 16:45 02, 06 19:00 31, 09 10:00 01, 09 12:45 23'],
-      ['Cravinhos', 'Estádio Municipal José Vessi', ['I9|SP||sp-i9-futebol-clube', 'Coritiba|PR||61590 pr-coritiba-saf pr-coritiba-saf-pr pr-coritiba', 'Botafogo|SP||56654 sp-botafogo', 'União/ABC|MS||'], '03 16:45 12, 03 19:00 03, 06 18:45 02, 06 21:00 31, 09 16:45 23, 09 19:00 01'],
-      ['São Carlos', 'Prof. Luís Augusto de Oliveira', ['Grêmio São-Carlense|SP||sp-gremio-sao-carlense', 'São Paulo|SP||20005 sp-sao-paulo', 'Quixadá|CE||ce-quixada-fc-ce', 'Capitão Poço|PA||pa-capitao-poco-pa'], '04 16:45 03, 04 19:00 12, 07 17:00 31, 07 19:15 02, 10 08:45 23, 10 11:00 01'],
-      ['Paulínia', 'Estádio Municipal Luís Perissinotto', ['Paulinense|SP|E|sp-sc-paulinense', 'Avaí|SC||20058 sc-avai sc-avai-sc', 'Noroeste|SP||20082 sp-noroeste', 'São José|RS||20319 rs-sao-jose-rs'], '03 12:45 03, 03 15:00 12, 06 12:45 02, 06 15:00 31, 09 12:45 23, 09 15:00 01'],
-      ['Cosmópolis', 'Thelmo de Almeida', ['Cosmopolitano|SP||sp-cosmopolitano', 'Remo|PA||pa-remo pa-remo-pa', 'Água Santa|SP||31399 sp-agua-santa', 'Madureira|RJ||20249 rj-madureira-rj'], '04 12:45 03, 04 15:00 12, 07 12:45 02, 07 15:00 31, 10 08:45 23, 10 11:00 01'],
-      ['Araras', 'Dr. Hermínio Ometto', ['União São João|SP||', 'Santos|SP||20008 sp-santos', 'Olímpica de Itabaiana|SE||', 'Porto Vitória|ES||53162 es-porto-vitoria-f-c es-porto-vitoria-fc-es'], '03 19:00 12, 03 21:15 03, 06 15:15 02, 06 17:30 31, 09 16:45 23, 09 19:00 01'],
-      ['Guarulhos', 'Antônio Soares de Oliveira', ['Flamengo de Guarulhos|SP||sp-aa-flamengo', 'Ceará|CE||20031 ce-ceara-ce', 'XV de Piracicaba|SP||20072 sp-xv-piracicaba', 'Campo Grande|MS|E|'], '04 12:45 03, 04 15:00 12, 07 12:45 31, 07 15:00 02, 10 12:45 23, 10 15:00 01'],
-      ['São Paulo · Terceiro Milênio', 'CDC Maria Felizarda', ['Terceiro Milênio|SP|E|sp-terceiro-milenio-saf', 'Retrô|PE||55531 pe-retro-pe', 'Portuguesa|SP||63521 sp-portuguesa-saf sp-portuguesa-desp', 'Tailândia|PA|E|'], '04 16:45 03, 04 19:00 12, 07 16:45 02, 07 19:00 31, 10 08:45 23, 10 11:00 01'],
-      ['Mogi das Cruzes', 'Prefeito Francisco Ribeiro Nogueira', ['União Mogi|SP||sp-uniao-mogi', 'Vasco da Gama|RJ||60646 rj-vasco-da-gama-saf-rj', 'Camaçariense|BA||ba-sport-clube-camacariense', 'Barra|SC||40387 sc-barra sc-barra-futebol-clube sc-barra-fc-sc'], '03 08:45 03, 03 11:00 12, 06 12:45 02, 06 15:00 31, 09 10:30 01, 09 12:45 23'],
-      ['Itaquaquecetuba', 'Estádio Municipal Ildeu Silvestre do Carmo', ['Itaquaquecetuba|SP||sp-itaquaquecetuba-ac', 'América|MG||59897 mg-america-saf mg-america-fc-saf-mg', 'Ferroviária|SP||sp-ferroviaria', 'Sobradinho|DF||20124 df-sobradinho-ec-df'], '04 12:45 03, 04 15:00 12, 07 12:45 31, 07 15:00 02, 10 08:45 23, 10 11:00 01'],
-      ['Taubaté', 'Joaquim de Morais Filho', ['Taubaté|SP||sp-taubate', 'Internacional|RS||20011 rs-internacional rs-internacional-rs', 'Independência|AC||20380', 'GA Sampaio|RR||20353'], '04 17:15 12, 04 19:30 03, 07 18:45 02, 07 21:00 31, 10 16:45 23, 10 19:00 01'],
-      ['Guaratinguetá', 'Prof. Dário Rodrigues Leite', ['Atlético Guaratinguetá|SP||sp-atletico-guaratingueta-saf', 'Vila Nova|GO||20079 go-vila-nova-go', 'São José|SP||sp-sao-jose-ec-saf', 'Rio Grande|RN|E|'], '04 12:45 03, 04 15:00 12, 07 12:45 31, 07 15:00 02, 10 08:45 23, 10 11:00 01'],
-      ['Barueri', 'Arena Crefisa Barueri', ['Palmeiras|SP||20002 sp-palmeiras', 'Santa Cruz|PE||20039 pe-santa-cruz-pe', 'Cascavel|PR||21922 pr-futebol-clube-cascavel-pr pr-futebol-clube-cascavel', 'Pinheiro|MA||'], '05 18:45 12, 05 21:00 03, 08 18:45 31, 08 21:00 02, 11 16:45 23, 11 19:00 01'],
-      ['Santana de Parnaíba', 'Prefeito Gabriel Marques da Silva', ['Sfera|SP||60441 sp-sfera-fc', 'Juventude|RS||20027 rs-juventude rs-juventude-rs', 'Fluminense de Feira|BA||ba-fluminense-de-feira', 'São Paulo do Amapá|AP||32795'], '04 16:45 12, 04 19:00 03, 07 16:45 31, 07 19:00 02, 10 15:00 23, 10 17:15 01'],
-      ['Osasco', 'Estádio Municipal Pref. José Liberatti', ['Osasco Sporting|SP||sp-osasco-sporting', 'Fluminense|RJ||20014 rj-fluminense-rj', 'Fast Clube|AM||20073 am-fast-clube-am', 'Batalhão|TO||38083 to-batalhao-fc-to'], '04 18:45 03, 04 21:00 12, 07 19:00 31, 07 21:15 02, 10 08:45 23, 10 11:00 01'],
-      ['São Paulo · Centro Olímpico', 'CERET', ['Centro Olímpico|SP||sp-ad-centro-olimpico', 'CRB|AL||20032 al-crb-al', 'Portuguesa Santista|SP||sp-aa-portuguesa', 'Sampaio Corrêa|RJ|E|32387'], '04 16:45 03, 04 19:00 12, 07 18:45 31, 07 21:00 02, 10 15:00 23, 10 17:15 01'],
-      ['São Paulo · Nacional', 'Nicolau Alayon', ['Nacional|SP||sp-nacional', 'Sport|PE||20010 pe-sport-recife-pe', 'São Bernardo FC|SP||31790 sp-sao-bernardo-fc', 'Patriotas|PR||'], '04 08:45 03, 04 11:00 12, 07 12:45 02, 07 15:00 31, 10 12:45 23, 10 15:00 01'],
-      ['São Paulo · Juventus', 'Conde Rodolfo Crespi', ['Juventus|SP||sp-juventus sp-juventus-saf', 'Criciúma|SC||20019 sc-criciuma sc-criciuma-sc', 'EC São Bernardo|SP||sp-ec-sao-bernardo', 'Canaã|DF||df-canaa-ec-df'], '03 12:45 03, 03 15:00 12, 06 08:45 31, 06 11:00 02, 09 12:45 23, 09 15:00 01'],
-      ['Santo André', 'Bruno José Daniel', ['Santo André|SP||sp-santo-andre', 'Cruzeiro|MG||59849 mg-cruzeiro-saf mg-cruzeiro-saf-mg', 'Treze|PB||20071', 'Amadense|SE|E|'], '05 15:00 12, 05 17:15 03, 08 16:45 02, 08 19:00 31, 11 18:45 23, 11 21:00 01'],
-      ['São Paulo · Ibrachina', 'Ibrachina Arena', ['Ibrachina|SP||59238 sp-ibrachina-fc', 'Atlético Goianiense|GO||62261 go-atletico-goianiense-saf-go', 'Brasiliense|DF||62652 df-brasiliense-saf-df', 'Paysandu|PA||20017 pa-paysandu'], '04 12:45 03, 04 15:00 12, 07 12:45 31, 07 15:00 02, 10 08:45 23, 10 11:00 01'],
+      ['Ribeirão Preto', 'Dr. Francisco de Palma Travassos', ['Comercial de Ribeirão Preto|SP||sp-comercial-rp|comercial-rp', 'Botafogo|RJ||60175 rj-saf-botafogo-rj|saf-botafogo-rj', 'Capivariano|SP||sp-capivariano|capivariano', 'QFC|RN||62340 rn-qfc-saf-rn|qfc-saf-rn'], '03 18:45 03, 03 21:00 12, 06 16:45 02, 06 19:00 31, 09 10:00 01, 09 15:00 23'],
+      ['Cravinhos', 'Estádio Municipal José Vessi', ['I9|SP||sp-i9-futebol-clube|i9-futebol-clube', 'Coritiba|PR||61590 pr-coritiba-saf pr-coritiba-saf-pr pr-coritiba|coritiba-saf-pr', 'Botafogo|SP||56654 sp-botafogo|botafogo', 'União/ABC|MS|||uniao-abc-ms'], '03 16:45 12, 03 19:00 03, 06 18:45 02, 06 21:00 31, 09 16:45 23, 09 19:00 01'],
+      ['São Carlos', 'Prof. Luís Augusto de Oliveira', ['Grêmio São-Carlense|SP||sp-gremio-sao-carlense|gremio-sao-carlense', 'São Paulo|SP||20005 sp-sao-paulo|sao-paulo', 'Quixadá|CE||ce-quixada-fc-ce|quixada-fc-ce', 'Capitão Poço|PA||pa-capitao-poco-pa|capitao-poco-pa'], '04 16:45 03, 04 19:00 12, 07 17:00 31, 07 19:15 02, 10 08:45 23, 10 11:00 01'],
+      ['Paulínia', 'Estádio Municipal Luís Perissinotto', ['Paulinense|SP|E|sp-sc-paulinense|sc-paulinense', 'Avaí|SC||20058 sc-avai sc-avai-sc|avai-sc', 'Noroeste|SP||20082 sp-noroeste|noroeste', 'São José|RS||20319 rs-sao-jose-rs|sao-jose-rs'], '03 08:45 03, 03 15:00 12, 06 08:45 02, 06 15:00 31, 09 08:45 23, 09 15:00 01'],
+      ['Cosmópolis', 'Thelmo de Almeida', ['Cosmopolitano|SP||sp-cosmopolitano|cosmopolitano', 'Remo|PA||pa-remo pa-remo-pa|remo-pa', 'Água Santa|SP||31399 sp-agua-santa|agua-santa', 'Madureira|RJ||20249 rj-madureira-rj|madureira-rj'], '04 08:45 03, 04 15:00 12, 07 08:45 02, 07 15:00 31, 10 08:45 23, 10 15:00 01'],
+      ['Araras', 'Dr. Hermínio Ometto', ['União São João|SP|||uniao-sao-joao', 'Santos|SP||20008 sp-santos|santos', 'Olímpica de Itabaiana|SE|||itabaiana-se', 'Porto Vitória|ES||53162 es-porto-vitoria-f-c es-porto-vitoria-fc-es|porto-vitoria-fc-es'], '03 19:00 12, 03 21:15 03, 06 15:15 02, 06 17:30 31, 09 16:45 23, 09 19:00 01'],
+      ['Guarulhos', 'Antônio Soares de Oliveira', ['Flamengo de Guarulhos|SP||sp-aa-flamengo|aa-flamengo', 'Ceará|CE||20031 ce-ceara-ce|ceara-ce', 'XV de Piracicaba|SP||20072 sp-xv-piracicaba|xv-piracicaba', 'Campo Grande|MS|E||ec-campo-grande-ms'], '04 16:30 03, 04 14:15 12, 07 16:30 31, 07 14:15 02, 10 14:15 23, 10 16:30 01'],
+      ['São Paulo · Terceiro Milênio', 'CDC Maria Felizarda', ['Terceiro Milênio|SP|E|sp-terceiro-milenio-saf|terceiro-milenio-saf', 'Retrô|PE||55531 pe-retro-pe|retro-pe', 'Portuguesa|SP||63521 sp-portuguesa-saf sp-portuguesa-desp|portuguesa-saf', 'Tailândia|PA|E||tailandia-fc-pa'], '04 16:45 03, 04 19:00 12, 07 16:45 02, 07 19:00 31, 10 15:00 23, 10 17:15 01'],
+      ['Mogi das Cruzes', 'Prefeito Francisco Ribeiro Nogueira', ['União Mogi|SP||sp-uniao-mogi|uniao-mogi', 'Vasco da Gama|RJ||60646 rj-vasco-da-gama-saf-rj|vasco-da-gama-saf-rj', 'Camaçariense|BA||ba-sport-clube-camacariense|camacariense-ba', 'Barra|SC||40387 sc-barra sc-barra-futebol-clube sc-barra-fc-sc|barra-fc-sc'], '03 08:45 03, 03 11:00 12, 06 08:45 02, 06 15:00 31, 09 15:00 01, 09 08:45 23'],
+      ['Itaquaquecetuba', 'Estádio Municipal Ildeu Silvestre do Carmo', ['Itaquaquecetuba|SP||sp-itaquaquecetuba-ac|itaquaquecetuba-ac', 'América|MG||59897 mg-america-saf mg-america-fc-saf-mg|america-fc-saf-mg', 'Ferroviária|SP||sp-ferroviaria|ferroviaria', 'Sobradinho|DF||20124 df-sobradinho-ec-df|sobradinho-ec-df'], '04 08:45 03, 04 15:00 12, 07 08:45 31, 07 15:00 02, 10 08:45 23, 10 15:00 01'],
+      ['Taubaté', 'Joaquim de Morais Filho', ['Taubaté|SP||sp-taubate|taubate', 'Internacional|RS||20011 rs-internacional rs-internacional-rs|internacional-rs', 'Independência|AC||20380|independencia-ac', 'GA Sampaio|RR||20353|ga-sampaio-rr'], '04 17:15 12, 04 19:30 03, 07 18:45 02, 07 21:00 31, 10 16:45 23, 10 19:00 01'],
+      ['Guaratinguetá', 'Prof. Dário Rodrigues Leite', ['Atlético Guaratinguetá|SP||sp-atletico-guaratingueta-saf|atletico-guaratingueta-saf', 'Vila Nova|GO||20079 go-vila-nova-go|vila-nova-go', 'São José|SP||sp-sao-jose-ec-saf|sao-jose-ec-saf', 'Rio Grande|RN|E||rio-grande-saf-rn'], '04 08:45 03, 04 15:00 12, 07 08:45 31, 07 15:00 02, 10 08:45 23, 10 15:00 01'],
+      ['Barueri', 'Arena Crefisa Barueri', ['Palmeiras|SP||20002 sp-palmeiras|palmeiras', 'Santa Cruz|PE||20039 pe-santa-cruz-pe|santa-cruz-pe', 'Cascavel|PR||21922 pr-futebol-clube-cascavel-pr pr-futebol-clube-cascavel|fc-cascavel-pr', 'Pinheiro|MA|||pinheiro-ma'], '05 18:45 12, 05 21:00 03, 08 18:45 31, 08 21:00 02, 11 16:45 23, 11 19:00 01'],
+      ['Santana de Parnaíba', 'Prefeito Gabriel Marques da Silva', ['Sfera|SP||60441 sp-sfera-fc|sfera-fc', 'Juventude|RS||20027 rs-juventude rs-juventude-rs|juventude-rs', 'Fluminense de Feira|BA||ba-fluminense-de-feira|fluminense-ba', 'São Paulo do Amapá|AP||32795|sao-paulo-ap'], '04 16:45 12, 04 19:00 03, 07 16:45 31, 07 19:00 02, 10 15:00 23, 10 17:15 01'],
+      ['Osasco', 'Estádio Municipal Pref. José Liberatti', ['Osasco Sporting|SP||sp-osasco-sporting|osasco-sporting', 'Fluminense|RJ||20014 rj-fluminense-rj|fluminense-rj', 'Fast Clube|AM||20073 am-fast-clube-am|fast-clube-am', 'Batalhão|TO||38083 to-batalhao-fc-to|batalhao-fc-to'], '04 18:45 03, 04 21:00 12, 07 19:00 31, 07 21:15 02, 10 08:45 23, 10 11:00 01'],
+      ['São Paulo · Centro Olímpico', 'CERET', ['Centro Olímpico|SP||sp-ad-centro-olimpico|ad-centro-olimpico', 'CRB|AL||20032 al-crb-al|crb-al', 'Portuguesa Santista|SP||sp-aa-portuguesa|aa-portuguesa', 'Sampaio Corrêa|RJ|E|32387|sampaio-correa-rj'], '04 16:45 03, 04 19:00 12, 07 18:45 31, 07 21:00 02, 10 15:00 23, 10 17:15 01'],
+      ['São Paulo · Nacional', 'Nicolau Alayon', ['Nacional|SP||sp-nacional|nacional', 'Sport|PE||20010 pe-sport-recife-pe|sport-recife-pe', 'São Bernardo FC|SP||31790 sp-sao-bernardo-fc|sao-bernardo-fc', 'Patriotas|PR|||patriotas-fc-pr'], '04 15:00 03, 04 08:45 12, 07 08:45 02, 07 15:00 31, 10 08:45 23, 10 15:00 01'],
+      ['São Paulo · Juventus', 'Conde Rodolfo Crespi', ['Juventus|SP||sp-juventus sp-juventus-saf|juventus-saf', 'Criciúma|SC||20019 sc-criciuma sc-criciuma-sc|criciuma-sc', 'EC São Bernardo|SP||sp-ec-sao-bernardo|ec-sao-bernardo', 'Canaã|DF||df-canaa-ec-df|canaa-ec-df'], '03 08:45 03, 03 15:00 12, 06 08:45 31, 06 15:00 02, 09 08:45 23, 09 15:00 01'],
+      ['Santo André', 'Bruno José Daniel', ['Santo André|SP||sp-santo-andre|santo-andre', 'Cruzeiro|MG||59849 mg-cruzeiro-saf mg-cruzeiro-saf-mg|cruzeiro-saf-mg', 'Treze|PB||20071|treze-pb', 'Amadense|SE|E||amadense-ec-se'], '05 15:00 12, 05 17:15 03, 08 16:45 02, 08 19:00 31, 11 18:45 23, 11 21:00 01'],
+      ['São Paulo · Ibrachina', 'Ibrachina Arena', ['Ibrachina|SP||59238 sp-ibrachina-fc|ibrachina-fc', 'Atlético Goianiense|GO||62261 go-atletico-goianiense-saf-go|atletico-goianiense-saf-go', 'Brasiliense|DF||62652 df-brasiliense-saf-df|brasiliense-saf-df', 'Paysandu|PA||20017 pa-paysandu|paysandu-pa'], '04 15:00 03, 04 08:45 12, 07 08:45 31, 07 15:00 02, 10 08:45 23, 10 15:00 01'],
     ],
   },
 };
@@ -900,8 +906,9 @@ for (const e of Object.values(EDICOES)) {
   e.grupos = e.grupos.map(([sede, estadio, clubes, jogos, nota], i) => {
     const g = { n: i + 1, sede, estadio, nota };
     g.clubes = clubes.map((t) => {
-      const [nome, uf, estreia, ids] = t.split('|');
-      return { nome, uf, estreante: estreia === 'E', ids: ids ? ids.split(' ') : [], grupo: g };
+      const [nome, uf, estreia, ids, slug] = t.split('|');
+      // Nas súmulas da FPF o código do clube é o estado mais o mesmo nome usado no censo.
+      return { nome, uf, slug, estreante: estreia === 'E', ids: [...new Set([...(ids ? ids.split(' ') : []), `${uf.toLowerCase()}-${slug}`])], grupo: g };
     });
     g.jogos = jogos.split(', ').map((t) => {
       const [dia, hora, par] = t.split(' ');
@@ -943,6 +950,16 @@ const pesoComp = (c) => (/copinha/i.test(c.competicao) ? 0 : c.idadeMax === 20 ?
 const nomeCurtoComp = (nome) => nome.replace(/ \(.*?\)/, '');
 
 async function carregarClubesDaEdicao() {
+  const id = S.compId;
+  if (S.inscritosDe !== id) {
+    const lista = await api('GET', `/api/inscritos/${encodeURIComponent(id)}`);
+    const porClube = new Map();
+    for (const a of lista) {
+      if (!porClube.has(a.clube)) porClube.set(a.clube, []);
+      porClube.get(a.clube).push(a);
+    }
+    Object.assign(S, { inscritos: porClube, inscritosDe: id });
+  }
   if (S.clubesDaBase) return;
   const porId = new Map();
   for (const c of await api('GET', '/api/clubes?genero=masculino')) {
@@ -957,7 +974,9 @@ function filtroEdicao() {
   const f = S.compFiltros;
   const nome = semAcento(f.nomeClube).trim();
   const ligado = Boolean(f.uf || nome);
-  return { ligado, passa: (c) => (!f.uf || c.uf === f.uf) && (!nome || semAcento(c.nome).includes(nome)) };
+  // Clube escolhido num botão vale por inteiro ("Portuguesa" não traz a Portuguesa Santista), até o nome ser editado.
+  const exato = f.clubeExato && f.clubeExato.nome === f.nomeClube ? f.clubeExato.slug : null;
+  return { ligado, passa: (c) => (!f.uf || c.uf === f.uf) && (exato ? c.slug === exato : !nome || semAcento(c.nome).includes(nome)) };
 }
 
 function formEdicao(e) {
@@ -967,8 +986,13 @@ function formEdicao(e) {
   return `<form class="filtros-grade cartao filtros-comp" id="form-edicao">
       <label class="largo">Estado<select name="uf">${opcoes(estados, S.compFiltros.uf, `Todos os estados (${e.clubes.length})`)}</select></label>
       <label class="largo">Nome do clube<input name="nomeClube" type="search" value="${esc(S.compFiltros.nomeClube)}"></label>
+      <label class="largo" data-so-inscritos ${S.compAba === 'inscritos' ? '' : 'hidden'}>Nome do atleta<input name="nomeAtleta" type="search" value="${esc(S.compFiltros.nomeAtleta)}"></label>
+      <label data-so-inscritos ${S.compAba === 'inscritos' ? '' : 'hidden'}>Nascido em<select name="anoNasc">${opcoes(Array.from({ length: e.nascidos[1] - e.nascidos[0] + 1 }, (_, i) => [String(e.nascidos[0] + i), String(e.nascidos[0] + i)]), S.compFiltros.anoNasc, 'Todos')}</select></label>
     </form>`;
 }
+
+const inscritosDe = (c) => S.inscritos?.get(c.slug) || [];
+const botaoInscritos = (c) => (inscritosDe(c).length ? `<button type="button" class="link" data-inscritos="${esc(c.slug)}">${num(inscritosDe(c).length)} inscritos</button>` : '');
 
 // Clube com dados na base abre a ficha (elenco e números); sem dados, fica só o nome.
 function clubeDaEdicao(c, marcar) {
@@ -976,7 +1000,8 @@ function clubeDaEdicao(c, marcar) {
   const nome = `<b>${esc(c.nome)}</b> <small>${esc(c.uf)}${c.estreante ? ' · estreante' : ''}</small>`;
   return `<li class="${marcar ? 'marcado' : ''}">${melhor
     ? `<button type="button" data-clube="${esc(melhor.id)}" data-comp="${esc(melhor.competicaoId)}" title="Ver o elenco na base (${esc(melhor.competicao)})">${nome}<span class="seta" aria-hidden="true">→</span></button>`
-    : `<span class="sem-ficha">${nome}<small>sem dados</small></span>`}</li>`;
+    : inscritosDe(c).length ? `<button type="button" data-inscritos="${esc(c.slug)}" title="Ver os inscritos">${nome}<small class="seta">${num(inscritosDe(c).length)} inscritos →</small></button>`
+      : `<span class="sem-ficha">${nome}<small>sem dados</small></span>`}</li>`;
 }
 
 const linhaJogo = (j, comGrupo) => `<li><time datetime="${j.data}T${j.hora}">${comGrupo ? j.hora : `${diaMes(j.data)} ${j.hora}`}</time>
@@ -1014,7 +1039,7 @@ function tabelaClubesEdicao(e) {
   const clubes = e.clubes.filter(f.passa);
   if (!clubes.length) return '<div class="cartao vazio">Nenhum clube com esses filtros.</div>';
   return `<p class="contagem">${num(clubes.length)} ${clubes.length === 1 ? 'clube' : 'clubes'}${S.compFiltros.uf ? ` · ${esc(NOMES_UF[S.compFiltros.uf] || S.compFiltros.uf)}` : ''}.</p>
-    <div class="tabela-caixa tabela-cartoes"><table><thead><tr><th>Clube</th><th>Grupo</th><th>Estreia</th><th>Elenco na base</th></tr></thead>
+    <div class="tabela-caixa tabela-cartoes"><table><thead><tr><th>Clube</th><th>Grupo</th><th>Estreia</th><th>Inscritos</th><th>Elenco na base</th></tr></thead>
     <tbody>${clubes.map((c) => {
       const j = estreiaDe(e, c);
       const rival = j.mandante === c ? j.visitante : j.mandante;
@@ -1022,29 +1047,61 @@ function tabelaClubesEdicao(e) {
       return `<tr><td class="cartao-largo"><b>${esc(c.nome)}</b><small>${esc(NOMES_UF[c.uf] || c.uf)}${c.estreante ? ' · estreante' : ''}</small></td>
         <td data-rotulo="Grupo">${c.grupo.n}<small>${esc(c.grupo.sede)}</small></td>
         <td class="cartao-duplo" data-rotulo="Estreia">${diaMes(j.data)}, ${j.hora}<small>contra ${esc(rival.nome)}-${rival.uf}</small></td>
+        <td data-rotulo="Inscritos">${botaoInscritos(c) || '—'}</td>
         <td class="cartao-largo elenco-base">${comps.length ? comps.slice(0, 4).map((x) => `<button type="button" class="link" data-clube="${esc(x.id)}" data-comp="${esc(x.competicaoId)}">${esc(nomeCurtoComp(x.competicao))}</button>`).join('') : '<span class="sub">Sem dados na base</span>'}</td></tr>`;
     }).join('')}</tbody></table></div>`;
 }
 
-const ABAS_EDICAO = [['grupos', 'Grupos', gradeGrupos], ['jogos', 'Jogos por dia', listaJogosEdicao], ['clubes', 'Clubes', tabelaClubesEdicao]];
+// Idade completa na data de hoje.
+function idadeEm(nascimento, hoje) {
+  return Number(hoje.slice(0, 4)) - Number(nascimento.slice(0, 4)) - (hoje.slice(5) < nascimento.slice(5) ? 1 : 0);
+}
+
+function filtrarInscritos(e) {
+  const f = filtroEdicao();
+  const nome = semAcento(S.compFiltros.nomeAtleta).trim();
+  return e.clubes.filter(f.passa).flatMap((c) => inscritosDe(c)
+    .filter((a) => (!nome || semAcento(`${a.nome} ${a.apelido || ''}`).includes(nome)) && (!S.compFiltros.anoNasc || a.nascimento.startsWith(S.compFiltros.anoNasc)))
+    .map((a) => ({ ...a, c })));
+}
+
+const MAX_INSCRITOS = 300;
+function tabelaInscritos(e) {
+  if (!S.inscritos?.size) return `<div class="cartao vazio">${SITE ? 'A lista de inscritos chega na próxima atualização da base.' : 'A lista de inscritos ainda não foi lida. Use "Atualizar dados".'}</div>`;
+  const lista = filtrarInscritos(e);
+  if (!lista.length) return '<div class="cartao vazio">Nenhum inscrito com esses filtros.</div>';
+  const clubes = new Set(lista.map((a) => a.clube)).size;
+  return `<p class="contagem">${num(lista.length)} ${lista.length === 1 ? 'inscrito' : 'inscritos'} de ${num(clubes)} ${clubes === 1 ? 'clube' : 'clubes'}${lista.length > MAX_INSCRITOS ? `. Aparecem os ${MAX_INSCRITOS} primeiros: use os filtros ou exporte a planilha` : ''}. Lista preliminar da FPF, com até 40 por clube, lida em ${R.dataBR(lista[0].lido_em.slice(0, 10))}. A final tem até ${e.inscritos}.</p>
+    <div class="tabela-caixa tabela-cartoes"><table><thead><tr><th>Atleta</th><th>Clube</th><th>Nascimento</th><th>Natural de</th><th>Na base</th></tr></thead>
+    <tbody>${lista.slice(0, MAX_INSCRITOS).map((a) => `<tr>
+        <td class="cartao-largo"><b>${esc(a.nome)}</b><small>${esc([a.apelido, a.vinculo === 'P' ? 'profissional' : a.vinculo === 'A' ? 'amador' : ''].filter(Boolean).join(' · '))}</small></td>
+        <td data-rotulo="Clube">${esc(a.c.nome)}-${a.c.uf}<small>Grupo ${a.c.grupo.n}</small></td>
+        <td data-rotulo="Nascimento">${R.dataBR(a.nascimento)}<small>${idadeEm(a.nascimento, S.hoje)} anos</small></td>
+        <td data-rotulo="Natural de">${esc(a.naturalidade || '—')}</td>
+        <td data-rotulo="Na base">${a.atleta_id ? `<button type="button" class="link" data-atleta="${esc(a.atleta_id)}">Ver ficha</button><small>${num(a.jogos)} jogos, ${num(a.minutos)} min, ${num(a.gols)} gols</small>` : '<span class="sub">Sem jogos</span>'}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+const ABAS_EDICAO = [['grupos', 'Grupos', gradeGrupos], ['inscritos', 'Atletas inscritos', tabelaInscritos], ['jogos', 'Jogos por dia', listaJogosEdicao], ['clubes', 'Clubes', tabelaClubesEdicao]];
 
 async function renderEdicao(e) {
   S.comp = null;
   if (!ABAS_EDICAO.some(([id]) => id === S.compAba)) S.compAba = 'grupos';
-  S.clubesDaBase = null;
+  Object.assign(S, { clubesDaBase: null, inscritosDe: null });
   await carregarClubesDaEdicao();
   if (S.view !== 'competicao' || S.compId !== e.id) return;
+  const inscritos = e.clubes.reduce((n, c) => n + inscritosDe(c).length, 0);
   const comDados = e.clubes.filter((c) => naBase(c).length).length;
   const comecou = S.hoje >= e.inicio;
   $('#conteudo').innerHTML = `
     <div class="topo"><div><button type="button" class="link" data-view="competicoes">← Todas as competições</button>
       <p class="olho" style="margin-top:14px">Masculino · Base · ${quandoComeca(e)}</p>
       <h1>${esc(e.nome)} ${esc(e.ano)}</h1>
-      <p class="sub">De ${diaMes(e.inicio)} a ${R.dataBR(e.fim)}, para nascidos entre ${e.nascidos[0]} e ${e.nascidos[1]}. Cada clube fecha ${e.inscritos} inscritos até ${diaMes(e.inicio)}. ${comecou
-        ? 'Os atletas aparecem aqui conforme as súmulas são lidas.' : 'Os nomes dos atletas entram quando saírem as súmulas dos jogos.'}</p></div>
+      <p class="sub">De ${diaMes(e.inicio)} a ${R.dataBR(e.fim)}, para nascidos entre ${e.nascidos[0]} e ${e.nascidos[1]}. Cada clube fecha ${e.inscritos} inscritos até ${diaMes(e.inicio)}. ${inscritos
+        ? 'Os inscritos são da lista preliminar da FPF; minutos e gols entram com as súmulas.' : 'Os atletas aparecem aqui conforme as súmulas são lidas.'}</p></div>
       <div class="linha-botoes" style="margin:0"><button class="btn" data-exportar-edicao>Exportar planilha</button>${comecou && !SITE ? `<button class="btn prim" data-coletar-edicao="${esc(e.id)}">Buscar súmulas</button>` : ''}</div></div>
     <div class="tiles tiles-comp">
       <div><span>Clubes</span><b>${num(e.clubes.length)}</b><small>${e.clubes.filter((c) => c.estreante).length} estreantes</small></div>
+      <div><span>Inscritos</span><b>${num(inscritos)}</b><small>lista preliminar</small></div>
       <div><span>Estados</span><b>${new Set(e.clubes.map((c) => c.uf)).size}</b><small>com o Distrito Federal</small></div>
       <div><span>Grupos</span><b>${num(e.grupos.length)}</b><small>de 4 clubes</small></div>
       <div><span>Jogos marcados</span><b>${num(e.jogos.length)}</b><small>da primeira fase</small></div>
@@ -1060,6 +1117,7 @@ function desenharListaEdicao() {
   const el = $('#lista-edicao');
   if (!e || !el) return;
   const aba = ABAS_EDICAO.find(([id]) => id === S.compAba) || ABAS_EDICAO[0];
+  $$('[data-so-inscritos]').forEach((l) => { l.hidden = aba[0] !== 'inscritos'; });
   el.innerHTML = aba[2](e);
 }
 
@@ -1067,7 +1125,11 @@ function exportarEdicao() {
   const e = EDICOES[S.compId];
   const f = filtroEdicao();
   const jogos = S.compAba === 'jogos';
-  const linhas = jogos
+  const inscritos = S.compAba === 'inscritos';
+  const linhas = inscritos
+    ? [['Atleta', 'Apelido', 'Clube', 'UF', 'Grupo', 'Nascimento', 'Idade', 'Natural de', 'Vínculo', 'Jogos na base', 'Minutos na base', 'Gols na base'], ...filtrarInscritos(e)
+      .map((a) => [a.nome, a.apelido, a.c.nome, a.c.uf, a.c.grupo.n, R.dataBR(a.nascimento), idadeEm(a.nascimento, S.hoje), a.naturalidade, a.vinculo === 'P' ? 'Profissional' : a.vinculo === 'A' ? 'Amador' : '', a.jogos, a.minutos, a.gols])]
+    : jogos
     ? [['Data', 'Hora', 'Mandante', 'UF', 'Visitante', 'UF', 'Grupo', 'Sede', 'Estádio'], ...e.jogos.filter((j) => f.passa(j.mandante) || f.passa(j.visitante))
       .map((j) => [R.dataBR(j.data), j.hora, j.mandante.nome, j.mandante.uf, j.visitante.nome, j.visitante.uf, j.grupo.n, j.grupo.sede, j.grupo.estadio])]
     : [['Clube', 'UF', 'Grupo', 'Sede', 'Estádio', 'Estreante', 'Estreia', 'Hora', 'Adversário da estreia', 'Elenco na base'], ...e.clubes.filter(f.passa).map((c) => {
@@ -1076,10 +1138,11 @@ function exportarEdicao() {
       return [c.nome, c.uf, c.grupo.n, c.grupo.sede, c.grupo.estadio, c.estreante ? 'Sim' : '', R.dataBR(j.data), j.hora, `${rival.nome}-${rival.uf}`, naBase(c).map((x) => nomeCurtoComp(x.competicao)).join(', ')];
     })];
   const csv = linhas.map((l) => l.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
-  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' })), download: `copinha-${e.ano}-${jogos ? 'jogos' : 'clubes'}.csv` });
+  const tipo = inscritos ? 'inscritos' : jogos ? 'jogos' : 'clubes';
+  const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([`\ufeff${csv}`], { type: 'text/csv;charset=utf-8' })), download: `copinha-${e.ano}-${tipo}.csv` });
   link.click();
   URL.revokeObjectURL(link.href);
-  avisar(`Planilha com ${num(linhas.length - 1)} ${jogos ? 'jogos' : 'clubes'} gerada.`);
+  avisar(`Planilha com ${num(linhas.length - 1)} ${tipo} gerada.`);
 }
 
 // ---------------- Acompanhados ----------------
@@ -1399,7 +1462,15 @@ document.addEventListener('click', async (ev) => {
     if (abaComp) { S.compAba = abaComp.dataset.compAba; desenharCompeticao(); return; }
     const rankComp = t.closest('[data-comp-rank]');
     if (rankComp) { S.compRank = rankComp.dataset.compRank; desenharCompeticao(); return; }
-    if (t.closest('[data-exportar-comp]')) { if (S.compAba === 'grupos') exportarEdicao(); else exportarCompeticao(); return; }
+    if (t.closest('[data-exportar-comp]')) { if (daEdicao(S.compAba)) exportarEdicao(); else exportarCompeticao(); return; }
+    const inscritosClube = t.closest('[data-inscritos]');
+    if (inscritosClube) {
+      const c = EDICOES[S.compId].clubes.find((x) => x.slug === inscritosClube.dataset.inscritos);
+      Object.assign(S.compFiltros, { uf: c.uf, nomeClube: c.nome, clubeExato: { nome: c.nome, slug: c.slug }, nomeAtleta: '', anoNasc: '' });
+      S.compAba = 'inscritos';
+      if (edicaoMarcada(S.compId)) await renderEdicao(EDICOES[S.compId]); else desenharCompeticao();
+      return;
+    }
     const abaEdicao = t.closest('[data-edicao-aba]');
     if (abaEdicao) { S.compAba = abaEdicao.dataset.edicaoAba; $$('[data-edicao-aba]').forEach((b) => b.classList.toggle('ativa', b === abaEdicao)); desenharListaEdicao(); return; }
     if (t.closest('[data-exportar-edicao]')) { exportarEdicao(); return; }
